@@ -22,6 +22,7 @@ This web version provides the useful analysis, reporting, and visualisation part
 - Extraction of atom sites
 - Extraction of symmetry operations
 - Extraction of bond lengths from CIF geometry loops
+- Coordination distances from `_geom_contact` (for example K···C of η⁶ arenes) that are missing from `_geom_bond`, with the CIF values and e.s.d.s
 - Extraction of bond angles from CIF geometry loops
 - Selection and filtering by element or atom
 - Optional filtering of independent entries only
@@ -135,6 +136,7 @@ The current version contains a working browser-only implementation with:
   - use of anisotropic displacement parameters where available
   - fallback atom drawing where ADPs are unavailable
   - symmetry-generated atoms from CIF geometry-bond symmetry data
+  - completion of missing connectivity: bonds to symmetry-generated partners implied by the `_geom_angle` loop (for CIFs whose `_geom_bond` loop has no symmetry codes), and close `_geom_contact` distances such as η⁶ arene contacts
   - interactive mouse rotation
   - double-click view reset
   - probability-level selection

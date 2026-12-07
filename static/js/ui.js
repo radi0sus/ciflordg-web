@@ -1757,20 +1757,85 @@
       }
     });
 
+    /*
+      The whole browser window accepts dropped CIF files. Only drags that
+      carry files are handled, so selecting/dragging text inside the app
+      keeps working. A depth counter keeps the overlay stable while the
+      pointer moves across child elements.
+    */
     var dz = $("dropzone");
+    var overlay = document.createElement("div");
+    var dragDepth = 0;
 
-    dz.addEventListener("dragover", function (e) {
+    overlay.id = "drop-overlay";
+    overlay.className = "drop-overlay";
+    overlay.setAttribute("aria-hidden", "true");
+    overlay.innerHTML = '<div class="drop-overlay-box"><strong>Drop CIF file</strong><span>anywhere in the window</span></div>';
+    document.body.appendChild(overlay);
+
+    function hasFiles(e) {
+      var types = e.dataTransfer && e.dataTransfer.types;
+
+      if (!types) {
+        return false;
+      }
+
+      for (var i = 0; i < types.length; i++) {
+        if (types[i] === "Files") {
+          return true;
+        }
+      }
+
+      return false;
+    }
+
+    function showDropState(active) {
+      overlay.classList.toggle("active", active);
+
+      if (dz) {
+        dz.classList.toggle("dragover", active);
+      }
+    }
+
+    window.addEventListener("dragenter", function (e) {
+      if (!hasFiles(e)) {
+        return;
+      }
+
       e.preventDefault();
-      dz.classList.add("dragover");
+      dragDepth += 1;
+      showDropState(true);
     });
 
-    dz.addEventListener("dragleave", function () {
-      dz.classList.remove("dragover");
+    window.addEventListener("dragover", function (e) {
+      if (!hasFiles(e)) {
+        return;
+      }
+
+      e.preventDefault();
+      e.dataTransfer.dropEffect = "copy";
     });
 
-    dz.addEventListener("drop", function (e) {
+    window.addEventListener("dragleave", function (e) {
+      if (!hasFiles(e)) {
+        return;
+      }
+
+      dragDepth = Math.max(0, dragDepth - 1);
+
+      if (dragDepth === 0) {
+        showDropState(false);
+      }
+    });
+
+    window.addEventListener("drop", function (e) {
+      if (!hasFiles(e)) {
+        return;
+      }
+
       e.preventDefault();
-      dz.classList.remove("dragover");
+      dragDepth = 0;
+      showDropState(false);
 
       if (e.dataTransfer.files && e.dataTransfer.files[0]) {
         readFile(e.dataTransfer.files[0], state, renderAll);

@@ -691,6 +691,45 @@
     return bonds;
   }
 
+  /*
+    Distances from _geom_contact that belong to the coordination but are
+    missing from _geom_bond (e.g. K...C of eta6 arenes). Selected by
+    connectivity.js; values and e.s.d.s are taken from the CIF as given.
+  */
+  function extractContactBonds(parsed, symFactory, startIndex) {
+    if (!CIFLord.Connectivity) {
+      return [];
+    }
+
+    return CIFLord.Connectivity.analyze(parsed).contactDistances.map(function (c, i) {
+      var s1 = symFactory.get(c.sym1Code);
+      var s2 = symFactory.get(c.sym2Code);
+      var parsedValue = parseValueWithEsd(c.value);
+
+      return {
+        id: "b" + (startIndex + i + 1),
+        source: "cif",
+        kind: "bond",
+        fromContact: true,
+
+        atom1Label: c.atom1Label,
+        atom2Label: c.atom2Label,
+        sym1Code: c.sym1Code,
+        sym2Code: c.sym2Code,
+
+        atomsHtml: escapeAtom(c.atom1Label) + symSup(s1) + "&ndash;" + escapeAtom(c.atom2Label) + symSup(s2),
+        atomsText: c.atom1Label + symText(s1) + "-" + c.atom2Label + symText(s2),
+        value: c.value,
+        numericalValue: parsedValue.numericalValue,
+        esd: parsedValue.esd,
+        report: true,
+        average: true,
+        symRefs: unique([s1, s2]),
+        symCodes: unique([c.sym1Code, c.sym2Code])
+      };
+    });
+  }
+
   function extractAngles(parsed, symmetryOps, symFactory) {
     var loop = CIFLord.Parser.findLoopContaining(parsed, "_geom_angle_atom_site_label_1");
 
@@ -1369,6 +1408,7 @@
       var symFactory = makeSymmetrySymbolFactory();
 
       var bonds = extractBonds(parsed, symmetryOps, symFactory);
+      bonds = bonds.concat(extractContactBonds(parsed, symFactory, bonds.length));
       var angles = extractAngles(parsed, symmetryOps, symFactory);
       var hbonds = extractHBonds(parsed, symmetryOps, symFactory);
       var symmetryNotes = buildSymmetryNotes(symFactory, symmetryOps);

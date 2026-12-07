@@ -833,43 +833,88 @@
     downloadBlob(baseName(state) + ".svg", new Blob([exportSvgText(state)], { type: "image/svg+xml;charset=utf-8" }));
   }
 
+  function pngBlobPromise(state) {
+    var svgText = buildSvg(state, 1000, 440, EXPORT_PALETTE, null);
+    var scale = 2;
+
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }));
+      var img = new Image();
+
+      img.onload = function () {
+        var canvas = document.createElement("canvas");
+
+        canvas.width = 1000 * scale;
+        canvas.height = 440 * scale;
+
+        var ctx = canvas.getContext("2d");
+
+        ctx.scale(scale, scale);
+        ctx.drawImage(img, 0, 0);
+        URL.revokeObjectURL(url);
+
+        canvas.toBlob(function (blob) {
+          if (blob) {
+            resolve(blob);
+          } else {
+            reject(new Error("PNG rendering failed"));
+          }
+        }, "image/png");
+      };
+
+      img.onerror = function () {
+        URL.revokeObjectURL(url);
+        reject(new Error("SVG could not be rendered"));
+      };
+
+      img.src = url;
+    });
+  }
+
   function exportPng(state) {
     if (!requirePattern(state)) {
       return;
     }
 
-    var svgText = buildSvg(state, 1000, 440, EXPORT_PALETTE, null);
-    var url = URL.createObjectURL(new Blob([svgText], { type: "image/svg+xml;charset=utf-8" }));
-    var img = new Image();
-    var scale = 2;
-
-    img.onload = function () {
-      var canvas = document.createElement("canvas");
-
-      canvas.width = 1000 * scale;
-      canvas.height = 440 * scale;
-
-      var ctx = canvas.getContext("2d");
-
-      ctx.scale(scale, scale);
-      ctx.drawImage(img, 0, 0);
-      URL.revokeObjectURL(url);
-
-      canvas.toBlob(function (blob) {
-        if (blob) {
-          downloadBlob(baseName(state) + ".png", blob);
-        } else {
-          toast("PNG export failed", "error");
-        }
-      }, "image/png");
-    };
-
-    img.onerror = function () {
-      URL.revokeObjectURL(url);
+    pngBlobPromise(state).then(function (blob) {
+      downloadBlob(baseName(state) + ".png", blob);
+    }).catch(function () {
       toast("PNG export failed", "error");
-    };
+    });
+  }
 
-    img.src = url;
+  function copyPng(state) {
+    if (!requirePattern(state)) {
+      return;
+    }
+
+    if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) {
+      toast("Copy PNG is not supported by this browser or context", "error");
+      return;
+    }
+
+    if (window.isSecureContext === false) {
+      toast("Copy PNG requires HTTPS or localhost", "error");
+      return;
+    }
+
+    try {
+      /*
+        clipboard.write() must run directly in the click handler, so the
+        PNG is handed to ClipboardItem as a Promise (same as ORTEP Copy PNG).
+      */
+      var item = new ClipboardItem({ "image/png": pngBlobPromise(state) });
+
+      navigator.clipboard.write([item]).then(function () {
+        toast("Powder pattern copied as PNG");
+      }).catch(function (error) {
+        console.error("Copy PNG failed:", error);
+        toast("Copy PNG failed", "error");
+      });
+    } catch (error) {
+      console.error("Copy PNG failed:", error);
+      toast("Copy PNG failed", "error");
+    }
   }
 
   /* ---------- controls ---------- */
@@ -1005,6 +1050,7 @@
     $("btn-powder-xy").addEventListener("click", function () { exportXy(state); });
     $("btn-powder-csv").addEventListener("click", function () { exportCsv(state); });
     $("btn-powder-svg").addEventListener("click", function () { exportSvg(state); });
+    $("btn-powder-copy-png").addEventListener("click", function () { copyPng(state); });
     $("btn-powder-png").addEventListener("click", function () { exportPng(state); });
 
     bindPlotInteraction(state);

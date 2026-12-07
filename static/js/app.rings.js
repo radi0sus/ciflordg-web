@@ -448,6 +448,11 @@
     }
 
     (state.bonds || []).forEach(function (bond) {
+      /* CIF contacts (e.g. K...arene) are not ring bonds. */
+      if (bond.fromContact) {
+        return;
+      }
+
       var atomA = getAtomByLabel(state, bond.atom1Label);
       var atomB = getAtomByLabel(state, bond.atom2Label);
 

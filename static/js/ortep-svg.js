@@ -410,6 +410,32 @@
     }).filter(Boolean);
   }
 
+  /*
+    Adds bonds that are missing from _geom_bond but implied by the angle loop
+    (symmetry-generated partners) or by close _geom_contact entries such as
+    eta6 arene contacts. See connectivity.js.
+  */
+  function addImpliedBonds(parsed, bonds) {
+    if (!CIFLord.Connectivity) {
+      return bonds;
+    }
+
+    CIFLord.Connectivity.analyze(parsed).extraBonds.forEach(function (extra, i) {
+      bonds.push({
+        id: "b-implied-" + (i + 1),
+        atom1Label: extra.atom1Label,
+        atom2Label: extra.atom2Label,
+        sym1Code: extra.sym1Code,
+        sym2Code: extra.sym2Code,
+        value: extra.value,
+        distance: extra.distance,
+        implied: extra.origin
+      });
+    });
+
+    return bonds;
+  }
+
   function extractHydrogenBonds(parsed) {
     var loop = findLoop(parsed, "_geom_hbond_atom_site_label_H");
 
@@ -590,7 +616,7 @@
     var adps = extractAnisotropicAdps(parsed);
     var atoms = extractAtoms(parsed, cell, M, adps);
     var symops = extractSymmetryOps(parsed);
-    var bonds = extractBonds(parsed);
+    var bonds = addImpliedBonds(parsed, extractBonds(parsed));
     var hbonds = extractHydrogenBonds(parsed);
 
     var atomByLabel = {};
