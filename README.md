@@ -49,6 +49,7 @@ This web version provides the useful analysis, reporting, and visualisation part
 - ORTEP copy as PNG
 - XYZ coordinate export of the currently visible ORTEP plot atoms, centered on their centroid
 - XYZ copy to clipboard
+- Powder pattern simulation from the CIF structure model for Cu Kα or Mo Kα (Kα1, Kα1 + Kα2, or weighted Kα), with reflection list and XY/CSV/SVG/PNG export
 - Export as standalone HTML, Markdown, plain text, CSV, and RTF
 - Copy as formatted preview, Markdown, or plain text
 
@@ -152,6 +153,14 @@ The current version contains a working browser-only implementation with:
   - SVG download
   - XYZ copy to clipboard
   - XYZ download
+- Powder Pattern tab:
+  - Cu Kα or Mo Kα radiation
+  - Kα1 only, Kα1 + Kα2 doublet (2:1), or weighted Kα as a single line
+  - adjustable 2θ range, peak width (FWHM) and pseudo-Voigt Lorentz fraction
+  - anomalous dispersion from the CIF `_atom_type_scat_dispersion_*` loop or International Tables
+  - interactive plot with drag-to-zoom and hover read-out of h k l, 2θ, d, multiplicity and |F|
+  - reflection list with multiplicities and relative intensities
+  - XY, CSV, SVG and PNG download
 - Export/download:
   - standalone HTML
   - RTF
@@ -182,6 +191,8 @@ The parser currently supports the CIF features needed for the reporting and ORTE
 - common geometry hydrogen-bond loops where present
 - common symmetry operation loops
 - embedded multiline values such as `_shelx_res_file`
+- CIF quoting rule for values containing apostrophes (for example `'O'Neil, J.'`): a quote only closes a value when it is followed by whitespace
+- case-insensitive `data_` and `loop_` keywords
 
 The parser is intentionally lightweight and is not a complete formal CIF validator.
 
@@ -367,6 +378,38 @@ Limitations:
 - ORTEP plots are not written back to CIF files.
 - XYZ export reflects only the atoms currently visible in the ORTEP plot and does not perform its own connectivity or disorder analysis.
 - The formula shown in the XYZ/PNG/SVG filename reflects the identified component, not the atoms currently hidden or shown in the plot.
+
+## Powder pattern simulation
+
+The `Powder Pattern` tab calculates a powder diffractogram from the structure model in the CIF. No `_geom` loops are needed.
+
+Calculation:
+
+- Every atom site is expanded with the CIF symmetry operations into the full unit cell; duplicates on special positions are removed, so `_atom_site_occupancy` is used as the chemical occupancy.
+- Structure factors use the IT92 four-Gaussian scattering factors (International Tables Vol. C, Table 6.1.1.4), the site occupancy, and the displacement parameters: anisotropic where an `_atom_site_aniso_*` row exists (U or B), otherwise `_atom_site_U_iso_or_equiv` or `_atom_site_B_iso_or_equiv`. Atoms without any displacement parameter get U = 0.05 Å² and a warning.
+- Anomalous dispersion: f′ and f″ are taken from the CIF `_atom_type_scat_dispersion_real/imag` loop when `_diffrn_radiation_wavelength` matches the chosen radiation within 1 %; otherwise f″ comes from International Tables Vol. C, Table 4.2.6.8, and f′ = 0. It can be switched off.
+- Friedel mates are averaged. Reflections with the same d-spacing and the same intensity are merged into one line; their count is the multiplicity. Systematic absences follow from F = 0, so no Laue group or space-group symbol is needed.
+- Integrated line intensity: I = m·|F|²·LP with LP = (1 + cos²2θ)/(sin²θ·cosθ).
+- Peaks are pseudo-Voigt with a constant FWHM and adjustable Lorentz fraction η.
+
+Wavelengths:
+
+| Radiation | Kα1 / Å | Kα2 / Å | weighted Kα / Å |
+|---|---|---|---|
+| Cu | 1.540598 | 1.544426 | 1.54184 |
+| Mo | 0.709317 | 0.713607 | 0.71073 |
+
+Kα modes:
+
+- **Kα1 only**: instruments with a primary Ge monochromator (for example transmission geometry).
+- **Kα1 + Kα2 (2:1)**: instruments without a primary monochromator (Ni filter, Bragg-Brentano); each reflection appears as a doublet whose splitting grows with 2θ.
+- **Kα weighted**: one line at the weighted Kα wavelength, as in Mercury.
+
+The reflection list and the relative intensities refer to the first emission line (Kα1 or weighted Kα). The plot can be zoomed by dragging across it; a double-click resets the view. XY export contains the full calculated profile, CSV export the reflection list at the chosen threshold.
+
+Not modelled: preferred orientation, absorption, sample displacement, background, angle-dependent peak widths, and monochromator polarisation. Very large cells at high 2θ limits can take a few seconds; above a fixed limit the tab asks for a smaller 2θ max.
+
+The scattering-factor and f″ tables are taken over from [xfileprep](https://github.com/radi0sus/xfileprep).
 
 ## Interatomic distances
 
@@ -637,6 +680,7 @@ For word-processor workflows, use the RTF download where possible. ORTEP plots c
 - ORTEP PNG clipboard copy depends on browser support and security context.
 - XYZ export mirrors the currently visible ORTEP atoms (WYSIWYG) rather than performing independent molecule or disorder detection.
 - Manual Disorder Helper edits are not written back to CIF files.
+- The powder pattern uses constant peak widths and no preferred-orientation, absorption or background model; f′ is zero unless the CIF provides it for the chosen wavelength.
 - No CIF editing or rewriting is provided.
 - No LaTeX, PDF, DOCX export is provided directly.
 

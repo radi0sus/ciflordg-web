@@ -154,6 +154,7 @@
         <button class="tab" type="button" data-tab="rings">Rings</button>
         <button class="tab" type="button" data-tab="disorder">Disorder Helper</button>
         <button class="tab" type="button" data-tab="ortep">ORTEP Plot &amp; XYZ Export</button>
+        <button class="tab" type="button" data-tab="powder">Powder Pattern</button>
       </nav>
 
       <!-- TAB 1: Selection & Preview -->
@@ -769,6 +770,103 @@
           </aside>
         </div>
       </section>
+
+      <!-- TAB 8: Powder pattern -->
+      <section class="tab-page" id="tab-powder">
+        <section class="panel">
+          <h2>Powder pattern simulation</h2>
+
+          <div class="filter-grid powder-settings">
+            <label>
+              Radiation
+              <select id="powder-anode">
+                <option value="Cu">Cu Kα</option>
+                <option value="Mo">Mo Kα</option>
+              </select>
+            </label>
+
+            <label>
+              Kα lines
+              <select id="powder-ka-mode">
+                <option value="ka1">Kα1 only (monochromator)</option>
+                <option value="ka12">Kα1 + Kα2 (2:1)</option>
+                <option value="ka">Kα weighted, single line</option>
+              </select>
+            </label>
+
+            <label>
+              Peak width FWHM /°
+              <input id="powder-fwhm" type="number" min="0.01" max="2" step="0.01" value="0.10">
+            </label>
+
+            <label>
+              2θ min /°
+              <input id="powder-tth-min" type="number" min="0.5" max="170" step="0.5">
+            </label>
+
+            <label>
+              2θ max /°
+              <input id="powder-tth-max" type="number" min="1" max="170" step="0.5">
+            </label>
+
+            <label>
+              Lorentz fraction η
+              <input id="powder-eta" type="number" min="0" max="1" step="0.1" value="0.5">
+            </label>
+
+            <label class="checkbox-row">
+              <input id="powder-dispersion" type="checkbox" checked>
+              anomalous dispersion (f′, f″)
+            </label>
+
+            <label class="checkbox-row">
+              <input id="powder-show-ticks" type="checkbox" checked>
+              reflection marks
+            </label>
+          </div>
+
+          <p class="hint">
+            Calculated from the atom sites, occupancies, displacement parameters and symmetry operations of
+            the CIF (IT92 scattering factors). Intensities are m·|F|²·LP with LP = (1 + cos²2θ)/(sin²θ·cosθ);
+            no preferred orientation, absorption or monochromator polarisation correction. Peaks are pseudo-Voigt
+            with constant FWHM. Drag across the plot to zoom, double-click to reset.
+          </p>
+
+          <div id="powder-info" class="hint powder-info"></div>
+        </section>
+
+        <section class="panel">
+          <div class="powder-plot-header">
+            <h2>Pattern</h2>
+            <div class="table-toolbar">
+              <button type="button" id="btn-powder-xy">Download XY</button>
+              <button type="button" id="btn-powder-svg">Download SVG</button>
+              <button type="button" id="btn-powder-png">Download PNG</button>
+            </div>
+          </div>
+
+          <div id="powder-plot" class="powder-plot"></div>
+        </section>
+
+        <section class="panel">
+          <div class="powder-plot-header">
+            <h2>Reflections</h2>
+            <div class="table-toolbar">
+              <label class="powder-inline-label">
+                show
+                <select id="powder-list-threshold">
+                  <option value="1">I ≥ 1 %</option>
+                  <option value="0.1" selected>I ≥ 0.1 %</option>
+                  <option value="0">all</option>
+                </select>
+              </label>
+              <button type="button" id="btn-powder-csv">Download CSV</button>
+            </div>
+          </div>
+
+          <div id="powder-reflections"></div>
+        </section>
+      </section>
     </section>
 
     <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -802,6 +900,9 @@
   <script src="static/js/app.rings.js"></script>
   <script src="static/js/ortep-svg.js"></script>
   <script src="static/js/ortep-ui.js"></script>
+  <script src="static/js/scattering-data.js"></script>
+  <script src="static/js/powder-pattern.js"></script>
+  <script src="static/js/powder-ui.js"></script>
   <script src="static/js/ui.js"></script>
   <script src="static/js/app.js"></script>
 </body>

@@ -1910,6 +1910,10 @@
           CIFLord.OrtepUI.ensureInitialized(state);
         }
 
+        if (name === "powder" && CIFLord.PowderUI) {
+          CIFLord.PowderUI.render(state);
+        }
+
         updateActionButtons(state);
       });
 
@@ -1933,6 +1937,10 @@
 
         if (CIFLord.OrtepUI) {
           CIFLord.OrtepUI.renderShell(state);
+        }
+
+        if (CIFLord.PowderUI) {
+          CIFLord.PowderUI.render(state);
         }
 
         renderInteratomic(state);
@@ -1963,6 +1971,10 @@
 
       if (CIFLord.OrtepUI) {
         CIFLord.OrtepUI.init(state);
+      }
+
+      if (CIFLord.PowderUI) {
+        CIFLord.PowderUI.init(state);
       }
 
       renderAll();

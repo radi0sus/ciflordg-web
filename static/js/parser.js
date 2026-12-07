@@ -3,33 +3,47 @@
 
   window.CIFLord = window.CIFLord || {};
 
+  /*
+    CIF quoting rule: a quote character only opens a quoted value at the
+    start of a token (line start or after whitespace), and only closes it
+    when it is followed by whitespace or the end of the line. This keeps
+    values such as 'O'Neil, J.' intact. A "#" only starts a comment at the
+    start of a token, outside quotes.
+  */
+
+  function isTokenStart(line, i) {
+    return i === 0 || /\s/.test(line.charAt(i - 1));
+  }
+
+  function isQuoteClose(line, i) {
+    return i + 1 >= line.length || /\s/.test(line.charAt(i + 1));
+  }
+
   function stripInlineComment(line) {
-    var out = "";
     var quote = null;
 
     for (var i = 0; i < line.length; i++) {
       var ch = line.charAt(i);
 
-      if ((ch === "'" || ch === "\"") && !quote) {
+      if (quote) {
+        if (ch === quote && isQuoteClose(line, i)) {
+          quote = null;
+        }
+
+        continue;
+      }
+
+      if ((ch === "'" || ch === "\"") && isTokenStart(line, i)) {
         quote = ch;
-        out += ch;
         continue;
       }
 
-      if (quote && ch === quote) {
-        quote = null;
-        out += ch;
-        continue;
+      if (ch === "#" && isTokenStart(line, i)) {
+        return line.slice(0, i);
       }
-
-      if (!quote && ch === "#") {
-        break;
-      }
-
-      out += ch;
     }
 
-    return out;
+    return line;
   }
 
   function tokenizeLine(line) {
@@ -50,23 +64,21 @@
 
       if (ch === "'" || ch === "\"") {
         var quote = ch;
-        i++;
+        var valueStart = i + 1;
+        var j = valueStart;
+        var closed = false;
 
-        var value = "";
-
-        while (i < len) {
-          ch = line.charAt(i);
-
-          if (ch === quote) {
-            i++;
+        while (j < len) {
+          if (line.charAt(j) === quote && isQuoteClose(line, j)) {
+            closed = true;
             break;
           }
 
-          value += ch;
-          i++;
+          j++;
         }
 
-        tokens.push(value);
+        tokens.push(line.slice(valueStart, j));
+        i = closed ? j + 1 : len;
         continue;
       }
 
@@ -82,6 +94,18 @@
     return tokens;
   }
 
+  /*
+    CIF reserved words (data_, loop_) are case-insensitive.
+  */
+
+  function isDataLine(t) {
+    return /^data_/i.test(t);
+  }
+
+  function isLoopLine(t) {
+    return /^loop_$/i.test(t);
+  }
+
   function readMultilineValue(lines, startIndex) {
     var valueLines = [];
     var i = startIndex;
@@ -93,7 +117,14 @@
       };
     }
 
-    valueLines.push(lines[i].slice(1));
+    // Text on the opening ";" line belongs to the value; an empty opening
+    // line does not (otherwise every value would start with a newline).
+    var firstLine = lines[i].slice(1);
+
+    if (firstLine.trim()) {
+      valueLines.push(firstLine);
+    }
+
     i++;
 
     while (i < lines.length) {
@@ -119,11 +150,11 @@
       return false;
     }
 
-    if (t.indexOf("data_") === 0) {
+    if (isDataLine(t)) {
       return true;
     }
 
-    if (t === "loop_") {
+    if (isLoopLine(t)) {
       return true;
     }
 
@@ -199,13 +230,13 @@
         continue;
       }
 
-      if (line.indexOf("data_") === 0) {
-        startBlock(line.replace(/^data_/, "").trim());
+      if (isDataLine(line)) {
+        startBlock(line.replace(/^data_/i, "").trim());
         i++;
         continue;
       }
 
-      if (line === "loop_") {
+      if (isLoopLine(line)) {
         var loopStart = i;
         i++;
 
@@ -313,7 +344,7 @@
           } else {
             var nextLine = stripInlineComment(lines[i]).trim();
 
-            if (nextLine && nextLine.charAt(0) !== "_" && nextLine !== "loop_") {
+            if (nextLine && nextLine.charAt(0) !== "_" && !isLoopLine(nextLine) && !isDataLine(nextLine)) {
               var nextTokens = tokenizeLine(nextLine);
               value = nextTokens.join(" ");
               i++;

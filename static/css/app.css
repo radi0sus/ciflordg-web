@@ -1312,3 +1312,118 @@ sup {
     box-shadow: 0 10px 28px rgba(0, 0, 0, 0.4);
   }
 }
+/* -------------------------------------------------
+   Powder pattern tab
+   ------------------------------------------------- */
+
+#tab-powder .powder-settings {
+  grid-template-columns: repeat(3, minmax(150px, 1fr));
+}
+
+.powder-info ul {
+  margin: 0.4rem 0 0;
+  padding-left: 1.1rem;
+}
+
+.powder-info li {
+  margin: 0.15rem 0;
+}
+
+.powder-error {
+  color: #b45309;
+}
+
+.powder-plot-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.powder-plot-header h2 {
+  margin: 0;
+}
+
+.powder-plot-header .table-toolbar {
+  margin: 0;
+  align-items: center;
+}
+
+.powder-inline-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.powder-inline-label select {
+  display: inline-block;
+  width: auto;
+  margin-top: 0;
+}
+
+.powder-plot {
+  position: relative;
+  width: 100%;
+  margin-top: 0.5rem;
+  cursor: crosshair;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.powder-plot svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+
+.powder-cursor {
+  position: absolute;
+  width: 0;
+  border-left: 1px dashed var(--muted);
+  pointer-events: none;
+}
+
+.powder-selection {
+  position: absolute;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  border-left: 1px solid var(--accent);
+  border-right: 1px solid var(--accent);
+  pointer-events: none;
+}
+
+.powder-tooltip {
+  position: absolute;
+  max-width: 190px;
+  padding: 0.3rem 0.45rem;
+  font-size: 0.8rem;
+  line-height: 1.35;
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: var(--shadow);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.powder-bar {
+  text-decoration: overline;
+}
+
+.powder-table td:first-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-color-scheme: dark) {
+  .powder-error {
+    color: #fbbf24;
+  }
+}
+
+@media (max-width: 700px) {
+  #tab-powder .powder-settings {
+    grid-template-columns: 1fr;
+  }
+}
