@@ -746,6 +746,226 @@
     return result;
   }
 
+  /*
+    Octahedral distortion parameters (CN = 6), following OctaDist
+    (R. Ketkaew et al., Dalton Trans. 2021, 50, 1086;
+    https://github.com/OctaDist/OctaDist, octadist/src/calc.py):
+
+      d_mean  mean M–L distance
+      ζ       Σ |d_i − d_mean|                       (Buron-Le Cointe et al., PRB 2012)
+      Δ       1/6 Σ ((d_i − d_mean)/d_mean)²         (Lufaso & Woodward, Acta B 2004)
+      Σ       Σ |90° − φ_i| over the 12 cis angles   (McCusker et al., Inorg. Chem. 1996)
+      Θ       sum of the 24 trigonal twist deviations |θ − 60°|,
+              averaged over the 4 pairs of opposite faces
+              (Marchivie et al., Acta B 2005); Θmin/Θmax as in OctaDist.
+
+    Distances are taken from the Cartesian coordinates (as in OctaDist).
+  */
+  function octaVec(p) {
+    return [Number(p.x), Number(p.y), Number(p.z)];
+  }
+
+  function octaAngle(v1, v2) {
+    var n1 = geomNorm(v1);
+    var n2 = geomNorm(v2);
+
+    if (n1 < 1e-14 || n2 < 1e-14) {
+      return 0;
+    }
+
+    var c = geomDot(v1, v2) / (n1 * n2);
+
+    return Math.acos(Math.max(-1, Math.min(1, c))) * 180 / Math.PI;
+  }
+
+  function octaAngleSign(v1, v2, direct) {
+    var angle = octaAngle(v1, v2);
+    var u1 = geomNormalize(v1);
+    var u2 = geomNormalize(v2);
+    // det([u1; u2; direct]) = u1 · (u2 × direct)
+    var det = geomDot(u1, geomCross(u2, direct));
+
+    return det < 0 ? -angle : angle;
+  }
+
+  function octaProject(p, plane) {
+    var n = plane.n;
+    var nn = geomDot(n, n);
+
+    if (nn < 1e-20) {
+      return p.slice();
+    }
+
+    var lambda = (plane.d - geomDot(n, p)) / nn;
+
+    return [
+      p[0] + lambda * n[0],
+      p[1] + lambda * n[1],
+      p[2] + lambda * n[2]
+    ];
+  }
+
+  function octaPlane(x, y, z) {
+    var n = geomCross(geomSub(z, x), geomSub(y, x));
+
+    return {
+      n: n,
+      d: geomDot(n, z)
+    };
+  }
+
+  function octaSwap(arr, i, j) {
+    var tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+
+  function calcOctahedralParameters(center, ligands) {
+    if (!ligands || ligands.length !== 6) {
+      return null;
+    }
+
+    var m = octaVec(center);
+    var lig = ligands.map(octaVec);
+    var vec = lig.map(function (p) { return geomSub(p, m); });
+
+    var dist = vec.map(geomNorm);
+
+    if (dist.some(function (d) { return !(d > 1e-6); })) {
+      return null;
+    }
+
+    var dMean = dist.reduce(function (s, d) { return s + d; }, 0) / 6;
+
+    var zeta = dist.reduce(function (s, d) {
+      return s + Math.abs(d - dMean);
+    }, 0);
+
+    var delta = dist.reduce(function (s, d) {
+      var r = (d - dMean) / dMean;
+      return s + r * r;
+    }, 0) / 6;
+
+    var angles = [];
+
+    for (var i = 0; i < 6; i++) {
+      for (var j = i + 1; j < 6; j++) {
+        angles.push(octaAngle(vec[i], vec[j]));
+      }
+    }
+
+    angles.sort(function (a, b) { return a - b; });
+
+    var cis = angles.slice(0, 12);
+    var trans = angles.slice(12, 15);
+
+    var sigma = cis.reduce(function (s, a) {
+      return s + Math.abs(90 - a);
+    }, 0);
+
+    // --- determine_faces: put trans partners of ligands 0, 1, 2 at 4, 5, 3
+    var L = lig.map(function (p) { return p.slice(); });
+    var maxAngle = trans[0];
+    var nonOcta = false;
+
+    function placeTrans(ref, target) {
+      var v = L.map(function (p) { return geomSub(p, m); });
+      var defChange = 6;
+      var testMax = 0;
+      var newChange = 0;
+
+      for (var n = 0; n < 6; n++) {
+        var t = octaAngle(v[ref], v[n]);
+
+        if (t > maxAngle - 1) {
+          defChange = n;
+        }
+
+        if (t > testMax) {
+          testMax = t;
+          newChange = n;
+        }
+      }
+
+      if (defChange !== newChange) {
+        nonOcta = true;
+      }
+
+      octaSwap(L, target, newChange);
+    }
+
+    placeTrans(0, 4);
+    placeTrans(1, 5);
+    placeTrans(2, 3);
+
+    // --- loop over the 8 faces (4 pairs of opposite faces)
+    var eightTheta = [];
+
+    for (var r = 0; r < 8; r++) {
+      var plane = octaPlane(L[0], L[1], L[2]);
+      var pm = octaProject(m, plane);
+      var p4 = octaProject(L[3], plane);
+      var p5 = octaProject(L[4], plane);
+      var p6 = octaProject(L[5], plane);
+
+      var vt = [
+        geomSub(L[0], pm),
+        geomSub(L[1], pm),
+        geomSub(L[2], pm),
+        geomSub(p4, pm),
+        geomSub(p5, pm),
+        geomSub(p6, pm)
+      ];
+
+      var a12 = octaAngle(vt[0], vt[1]);
+      var a13 = octaAngle(vt[0], vt[2]);
+      var direction = a12 < a13
+        ? geomCross(vt[0], vt[1])
+        : geomCross(vt[2], vt[0]);
+
+      var indi = [
+        octaAngleSign(vt[0], vt[3], direction),
+        octaAngleSign(vt[3], vt[1], direction),
+        octaAngleSign(vt[1], vt[4], direction),
+        octaAngleSign(vt[4], vt[2], direction),
+        octaAngleSign(vt[2], vt[5], direction),
+        octaAngleSign(vt[5], vt[0], direction)
+      ];
+
+      eightTheta.push(indi.reduce(function (s, t) {
+        return s + Math.abs(t - 60);
+      }, 0));
+
+      var tmp = L[1];
+      L[1] = L[3];
+      L[3] = L[5];
+      L[5] = L[2];
+      L[2] = tmp;
+
+      if (r === 3) {
+        octaSwap(L, 0, 4);
+        octaSwap(L, 1, 5);
+        octaSwap(L, 2, 3);
+      }
+    }
+
+    var theta = eightTheta.reduce(function (s, t) { return s + t; }, 0) / 2;
+    var sortedTheta = eightTheta.slice().sort(function (a, b) { return a - b; });
+    var thetaMin = sortedTheta.slice(0, 4).reduce(function (s, t) { return s + t; }, 0);
+    var thetaMax = sortedTheta.slice(4, 8).reduce(function (s, t) { return s + t; }, 0);
+
+    return {
+      dMean: dMean,
+      zeta: zeta,
+      delta: delta,
+      sigma: sigma,
+      theta: theta,
+      thetaMin: thetaMin,
+      thetaMax: thetaMax,
+      nonOcta: nonOcta
+    };
+  }
+
   function calcPolyhedralVolume(center, ligands) {
     if (!ligands || ligands.length < 3) {
       return null;
@@ -1042,6 +1262,10 @@
       descriptors = calcDescriptors(centerCart, activeLigands);
     }
 
+    var octahedral = activeLigands.length === 6
+      ? calcOctahedralParameters(centerCart, activeLigands)
+      : null;
+
     var best = bestCshm(cshm);
     var signature = resultSignature(centerLabel, activeLigands);
 
@@ -1071,7 +1295,8 @@
       bestShapeName: best ? shapeName(best[0]) : "",
       bestCshm: best ? best[1] : null,
 
-      descriptors: descriptors
+      descriptors: descriptors,
+      octahedral: octahedral
     };
 
     var existingIndex = -1;
@@ -1290,11 +1515,68 @@
           "</tr>" +
         "</thead>" +
         "<tbody>" + rows + "</tbody>" +
-      "</table>"
+      "</table>" +
+      octahedralResultsHtml(results)
+    );
+  }
+
+  function octahedralResultsHtml(results) {
+    var octa = (results || []).filter(function (result) {
+      return result && result.octahedral;
+    });
+
+    if (!octa.length) {
+      return "";
+    }
+
+    var rows = octa.map(function (result) {
+      var o = result.octahedral;
+      var warn = o.nonOcta
+        ? " <span class=\"hint\" title=\"Trans partners are ambiguous; the polyhedron is far from octahedral and Θ may be meaningless.\">(non-octahedral?)</span>"
+        : "";
+
+      return (
+        "<tr>" +
+          "<td>" + escapeHtml(result.centerLabel) + warn + "</td>" +
+          "<td class=\"number\">" + formatNumber(o.dMean, 4) + "</td>" +
+          "<td class=\"number\">" + formatNumber(o.zeta, 4) + "</td>" +
+          "<td class=\"number\">" + formatNumber(o.delta, 6) + "</td>" +
+          "<td class=\"number\">" + formatNumber(o.sigma, 4) + "</td>" +
+          "<td class=\"number\">" + formatNumber(o.theta, 4) + "</td>" +
+          "<td class=\"number\">" + formatNumber(o.thetaMin, 4) + "</td>" +
+          "<td class=\"number\">" + formatNumber(o.thetaMax, 4) + "</td>" +
+        "</tr>"
+      );
+    }).join("");
+
+    return (
+      "<h3>Octahedral distortion parameters (CN 6)</h3>" +
+      "<table class=\"data-table geometry-octahedral-table\">" +
+        "<thead>" +
+          "<tr>" +
+            "<th>Central atom</th>" +
+            "<th><i>d</i><sub>mean</sub> /Å</th>" +
+            "<th>ζ /Å</th>" +
+            "<th>Δ</th>" +
+            "<th>Σ /°</th>" +
+            "<th>Θ /°</th>" +
+            "<th>Θ<sub>min</sub> /°</th>" +
+            "<th>Θ<sub>max</sub> /°</th>" +
+          "</tr>" +
+        "</thead>" +
+        "<tbody>" + rows + "</tbody>" +
+      "</table>" +
+      "<p class=\"hint\">ζ: sum of |<i>d</i><sub>i</sub> − <i>d</i><sub>mean</sub>|; " +
+      "Δ: mean squared relative bond-length deviation; " +
+      "Σ: sum of |90° − φ| over the 12 cis angles; " +
+      "Θ: sum of |60° − θ| over the 24 trigonal twist angles. " +
+      "All zero for a perfect octahedron. Definitions as in OctaDist (Ketkaew et al., <i>Dalton Trans.</i> 2021, <b>50</b>, 1086).</p>"
     );
   }
 
   CIFLord.GeometryParameters = {
+    calcOctahedralParameters: calcOctahedralParameters,
+
     init: function (state, renderAll) {
       ensureGeometryState(state);
 

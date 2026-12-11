@@ -33,6 +33,7 @@ This web version provides the useful analysis, reporting, and visualisation part
 - Geometry-parameter calculations from CIF geometry bonds
 - Continuous Shape Measures (CShM) for coordination numbers 2–6
 - Coordination descriptors such as τ₄, τ₄′, τ₅, and coordination polyhedron volume
+- Octahedral distortion parameters for CN 6 (d_mean, ζ, Δ, Σ, Θ, Θmin, Θmax), implemented as in [OctaDist](https://github.com/OctaDist/OctaDist)
 - Ring detection (5- and 6-membered) from the CIF geometry bond table, including rings that close through a symmetry operation
 - Cremer-Pople ring puckering analysis with estimated e.s.d.s
 - Interatomic distance calculation with estimated e.s.d.
@@ -722,6 +723,45 @@ The τ₄, τ₄′ (CN 4) and τ₅ (CN 5) geometry indices are based on:
 > "Synthesis, structure, and spectroscopic properties of copper(II) compounds containing nitrogen-sulphur donor ligands; the crystal and molecular structure of aqua[1,7-bis(N-methylbenzimidazol-2′-yl)-2,6-dithiaheptane]copper(II) perchlorate",  
 > *Journal of the Chemical Society, Dalton Transactions* **1984**, 1349-1356.  
 > https://doi.org/10.1039/DT9840001349
+
+### Octahedral distortion parameters (OctaDist)
+
+The octahedral distortion parameters (d_mean, ζ, Δ, Σ, Θ, Θmin, Θmax) shown for CN 6 in the `Geometry Parameters` tab are a JavaScript port of the algorithms in OctaDist (`octadist/src/calc.py`, https://github.com/OctaDist/OctaDist) and reproduce its results:
+
+> Rangsiman Ketkaew, Yuthana Tantirungrotechai, Phimphaka Harding, Guillaume Chastanet, Philippe Guionneau, Mathieu Marchivie, David J. Harding,  
+> "OctaDist: a tool for calculating distortion parameters in spin crossover and coordination complexes",  
+> *Dalton Transactions* **2021**, *50*, 1086-1096.  
+> https://doi.org/10.1039/D0DT03988H
+
+The individual parameters are defined in:
+
+ζ (sum of the deviations of the six M–L distances from their mean):
+
+> M. Buron-Le Cointe, J. Hébert, C. Baldé, N. Moisan, L. Toupet, P. Guionneau, J.-F. Létard, E. Freysz, H. Cailleau, E. Collet,  
+> "Intermolecular control of thermoswitching and photoswitching phenomena in two spin-crossover polymorphs",  
+> *Physical Review B* **2012**, *85*, 064114.  
+> https://doi.org/10.1103/PhysRevB.85.064114
+
+Δ (mean squared relative bond-length deviation):
+
+> Michael W. Lufaso, Patrick M. Woodward,  
+> "Jahn–Teller distortions, cation ordering and octahedral tilting in perovskites",  
+> *Acta Cryst.* **2004**, *B60*, 10-20.  
+> https://doi.org/10.1107/S0108768103026661
+
+Σ (sum of the deviations of the 12 cis L–M–L angles from 90°):
+
+> James K. McCusker, Arnold L. Rheingold, David N. Hendrickson,  
+> "Variable-Temperature Studies of Laser-Initiated ⁵T₂ → ¹A₁ Intersystem Crossing in Spin-Crossover Complexes: Empirical Correlations between Activation Parameters and Ligand Structure in a Series of Polypyridyl Ferrous Complexes",  
+> *Inorganic Chemistry* **1996**, *35*, 2100.  
+> https://doi.org/10.1021/ic9507880
+
+Θ (sum of the deviations of the 24 trigonal twist angles from 60°):
+
+> M. Marchivie, P. Guionneau, J.-F. Létard, D. Chasseau,  
+> "Photo-induced spin-transition: the role of the iron(II) environment distortion",  
+> *Acta Cryst.* **2005**, *B61*, 25.  
+> https://doi.org/10.1107/S0108768104029751
 
 ### Ring puckering analysis (Cremer-Pople) and Evans-Boeyens conformational decomposition
 

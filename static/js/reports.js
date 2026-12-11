@@ -1148,6 +1148,203 @@
     );
   }
   
+  // ---- Octahedral distortion parameters (CN 6, OctaDist definitions) ----
+
+  function octaResults(results) {
+    return (results || []).filter(function (result) {
+      return result && result.octahedral;
+    });
+  }
+
+  function octaValue(value, digits) {
+    return typeof value === "number" && isFinite(value)
+      ? Number(value).toFixed(digits)
+      : "—";
+  }
+
+  function octaRowValues(result) {
+    var o = result.octahedral || {};
+
+    return [
+      octaValue(o.dMean, 4),
+      octaValue(o.zeta, 4),
+      octaValue(o.delta, 6),
+      octaValue(o.sigma, 4),
+      octaValue(o.theta, 4),
+      octaValue(o.thetaMin, 4),
+      octaValue(o.thetaMax, 4)
+    ];
+  }
+
+  function octaCaptionText(dataName) {
+    return "Octahedral distortion parameters for " + dataName + ".";
+  }
+
+  function htmlOctahedralTable(tableNumber, state, results, dataName) {
+    results = octaResults(results);
+
+    if (!results.length) {
+      return "";
+    }
+
+    return (
+      "<h2>Table " + tableNumber + ": Octahedral distortion parameters for <strong>" +
+        escapeHtml(dataName) +
+        "</strong>.</h2>" +
+      "<table class=\"octahedral-report-table\">" +
+        "<thead>" +
+          "<tr>" +
+            "<th>Central atom</th>" +
+            "<th>" + labelWithUnit(state, "<i>d</i><sub>mean</sub>", "Å") + "</th>" +
+            "<th>" + labelWithUnit(state, "ζ", "Å") + "</th>" +
+            "<th>Δ</th>" +
+            "<th>" + labelWithUnit(state, "Σ", "°") + "</th>" +
+            "<th>" + labelWithUnit(state, "Θ", "°") + "</th>" +
+            "<th>" + labelWithUnit(state, "Θ<sub>min</sub>", "°") + "</th>" +
+            "<th>" + labelWithUnit(state, "Θ<sub>max</sub>", "°") + "</th>" +
+          "</tr>" +
+        "</thead>" +
+        "<tbody>" +
+          results.map(function (result) {
+            return (
+              "<tr>" +
+                "<td>" + escapeHtml(result.centerLabel) + "</td>" +
+                octaRowValues(result).map(function (v) {
+                  return "<td class=\"number\">" + escapeHtml(v) + "</td>";
+                }).join("") +
+              "</tr>"
+            );
+          }).join("") +
+        "</tbody>" +
+      "</table>"
+    );
+  }
+
+  function mdOctahedralTable(tableNumber, state, results, dataName) {
+    results = octaResults(results);
+
+    if (!results.length) {
+      return "";
+    }
+
+    var out = "";
+
+    out += "## Table " + tableNumber + ": Octahedral distortion parameters for **" + dataName + "**.\n\n";
+    out +=
+      "| Central atom | " + labelWithUnit(state, "d(mean)", "Å") +
+      " | " + labelWithUnit(state, "ζ", "Å") +
+      " | Δ | " + labelWithUnit(state, "Σ", "°") +
+      " | " + labelWithUnit(state, "Θ", "°") +
+      " | " + labelWithUnit(state, "Θmin", "°") +
+      " | " + labelWithUnit(state, "Θmax", "°") + " |\n";
+    out += "|---|---:|---:|---:|---:|---:|---:|---:|\n";
+
+    results.forEach(function (result) {
+      out += "| " + markdownCell(result.centerLabel) + " | " + octaRowValues(result).join(" | ") + " |\n";
+    });
+
+    out += "\n";
+    return out;
+  }
+
+  function plainOctahedralTable(tableNumber, state, results, dataName) {
+    results = octaResults(results);
+
+    if (!results.length) {
+      return "";
+    }
+
+    var out = "";
+    var headers = [
+      "Central atom",
+      labelWithUnit(state, "d(mean)", "Å"),
+      labelWithUnit(state, "ζ", "Å"),
+      "Δ",
+      labelWithUnit(state, "Σ", "°"),
+      labelWithUnit(state, "Θ", "°"),
+      labelWithUnit(state, "Θmin", "°"),
+      labelWithUnit(state, "Θmax", "°")
+    ];
+
+    var rows = results.map(function (result) {
+      return [result.centerLabel].concat(octaRowValues(result));
+    });
+
+    var widths = headers.map(function (h) {
+      return h.length;
+    });
+
+    rows.forEach(function (row) {
+      row.forEach(function (cell, i) {
+        widths[i] = Math.max(widths[i], String(cell || "").length);
+      });
+    });
+
+    function rowLine(cells) {
+      return cells.map(function (cell, i) {
+        return padRight(cell, widths[i]);
+      }).join("    ") + "\n";
+    }
+
+    out += plainLine("Table " + tableNumber + ": " + octaCaptionText(dataName));
+    out += rowLine(headers);
+    out += rowLine(widths.map(function (w) {
+      return "-".repeat(w);
+    }));
+
+    rows.forEach(function (row) {
+      out += rowLine(row);
+    });
+
+    out += "\n";
+    return out;
+  }
+
+  function rtfOctahedralTable(tableNumber, state, results) {
+    results = octaResults(results);
+
+    if (!results.length) {
+      return "";
+    }
+
+    var out = "";
+    var widths = [1400, 2600, 3800, 5100, 6300, 7500, 8700, 9800];
+    var si = useSiUnits(state);
+
+    function unit(u) {
+      return rtfEscape(si ? " /" + u : " [" + u + "]");
+    }
+
+    out += rtfParagraph(
+      "{\\b Table " + tableNumber + ": }" +
+      rtfEscape("Octahedral distortion parameters for ") +
+      "{\\b " + rtfEscape((state.dataName || "untitled")) + "}."
+    );
+
+    out += rtfGridRow([
+      rtfEscape("Central atom"),
+      "{\\i d}{\\sub mean}" + unit("Å"),
+      rtfEscape("ζ") + unit("Å"),
+      rtfEscape("Δ"),
+      rtfEscape("Σ") + unit("°"),
+      rtfEscape("Θ") + unit("°"),
+      rtfEscape("Θ") + "{\\sub min}" + unit("°"),
+      rtfEscape("Θ") + "{\\sub max}" + unit("°")
+    ], widths, true);
+
+    results.forEach(function (result) {
+      out += rtfGridRow(
+        [rtfEscape(result.centerLabel)].concat(octaRowValues(result).map(rtfEscape)),
+        widths,
+        false
+      );
+    });
+
+    out += rtfBlankLine();
+
+    return out;
+  }
+
   function htmlRingTable(tableNumber, state, results, dataName) {
     if (!results || !results.length) {
       return "";
@@ -1521,6 +1718,7 @@
       "}",
       "",
       ".geometry-report-table,",
+      ".octahedral-report-table,",
       ".disorder-report-table {",
       "  font-size: 0.86rem;",
       "}",
@@ -1646,6 +1844,15 @@
       // table, so its footnote is scoped to exactly the symmetry codes
       // used by the ligands actually shown there.
       html += htmlSymmetryNotes(model.geometrySymmetryNotes);
+
+      if (octaResults(model.geometryResults).length) {
+        html += htmlOctahedralTable(
+          tableNumber++,
+          state,
+          model.geometryResults,
+          model.dataName
+        );
+      }
     }
   
     if (model.ringResults.length) {
@@ -1976,6 +2183,15 @@
 
       if (model.geometrySymmetryNotes.length) {
         out += markdownSymmetrySentence(model.geometrySymmetryNotes) + "\n\n";
+      }
+
+      if (octaResults(model.geometryResults).length) {
+        out += mdOctahedralTable(
+          tableNumber++,
+          state,
+          model.geometryResults,
+          model.dataName
+        );
       }
     }
     
@@ -2510,6 +2726,15 @@
       );
 
       out += plainSymmetrySentence(model.geometrySymmetryNotes);
+
+      if (octaResults(model.geometryResults).length) {
+        out += plainOctahedralTable(
+          tableNumber++,
+          state,
+          model.geometryResults,
+          model.dataName
+        );
+      }
     }
     
     if (model.ringResults.length) {
@@ -3277,6 +3502,14 @@
       );
 
       body += rtfSymmetryNotes(model.geometrySymmetryNotes);
+
+      if (octaResults(model.geometryResults).length) {
+        body += rtfOctahedralTable(
+          tableNumber++,
+          state,
+          model.geometryResults
+        );
+      }
     }    
 
     if (model.ringResults.length) {
