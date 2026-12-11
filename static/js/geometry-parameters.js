@@ -430,6 +430,22 @@
     });
   }
 
+  /*
+    Symmetry column of the ligand table: the operation itself
+    (e.g. "y-1/2, -x+1/2, -z+1/2"); the atom column carries the symbol.
+  */
+  function symOperationCellHtml(state, symCode) {
+    if (isIdentitySymCode(symCode)) {
+      return symmetryOperationHtmlLocal("x, y, z");
+    }
+
+    var note = (state.symmetryNotes || []).find(function (n) {
+      return n.code === symCode;
+    });
+
+    return symmetryOperationHtmlLocal(note ? (note.operation || note.code) : String(symCode || ""));
+  }
+
   function renderGeomSymmetryNotes(state, ligands) {
     var box = $("geom-symmetry-notes");
 
@@ -478,6 +494,59 @@
     ].join("|");
   }
 
+  /*
+    Bonds missing from _geom_bond but implied by the angle loop or by close
+    _geom_contact entries (connectivity.js), e.g. the three symmetry-generated
+    N atoms of a metal on a special position. A symmetry copy of a tabulated
+    bond takes over that bond's CIF value and e.s.d.
+  */
+  function impliedBondsForGeometry(state) {
+    if (!CIFLord.Connectivity || !state.parsedCif) {
+      return [];
+    }
+
+    if (state._impliedGeomBondsFor === state.parsedCif) {
+      return state._impliedGeomBonds || [];
+    }
+
+    var extra = CIFLord.Connectivity.analyze(state.parsedCif).extraBonds;
+
+    var list = extra.map(function (b) {
+      var value = b.value || "";
+      var numerical = isFinite(b.distance) ? b.distance : NaN;
+
+      if (!value) {
+        (state.bonds || []).some(function (base) {
+          var samePair =
+            (base.atom1Label === b.atom1Label && base.atom2Label === b.atom2Label) ||
+            (base.atom1Label === b.atom2Label && base.atom2Label === b.atom1Label);
+
+          if (samePair && isFinite(base.numericalValue) && Math.abs(base.numericalValue - b.distance) < 0.002) {
+            value = base.value;
+            numerical = base.numericalValue;
+            return true;
+          }
+
+          return false;
+        });
+      }
+
+      return {
+        atom1Label: b.atom1Label,
+        atom2Label: b.atom2Label,
+        sym1Code: b.sym1Code,
+        sym2Code: b.sym2Code,
+        value: value,
+        numericalValue: numerical,
+        implied: true
+      };
+    });
+
+    state._impliedGeomBondsFor = state.parsedCif;
+    state._impliedGeomBonds = list;
+    return list;
+  }
+
   function findCifBondLigands(state, centerLabel) {
     var centerAtom = getAtomByLabel(state, centerLabel);
 
@@ -494,7 +563,7 @@
     var ligands = [];
     var seen = {};
 
-    (state.bonds || []).forEach(function (bond) {
+    (state.bonds || []).concat(impliedBondsForGeometry(state)).forEach(function (bond) {
       var ligandLabel = "";
       var ligandSymCode = "";
       var centerSymCode = "";
@@ -556,6 +625,18 @@
       var key = ligandKey(ligand);
 
       if (seen[key]) {
+        return;
+      }
+
+      /*
+        The same partner can be reached through different but equivalent
+        symmetry codes (CIF bond, contact, angle-implied bond).
+      */
+      var samePosition = ligands.some(function (other) {
+        return other.label === ligand.label && distance3(other, ligand) < 0.01;
+      });
+
+      if (samePosition) {
         return;
       }
 
@@ -1090,9 +1171,9 @@
       return (
         "<tr>" +
           "<td><input type=\"checkbox\" data-geom-ligand=\"" + escapeHtml(key) + "\"" + (checked ? " checked" : "") + "></td>" +
-          "<td>" + escapeHtml(ligand.label) + "</td>" +
+          "<td>" + ligandListHtml([ligand]) + "</td>" +
           "<td class=\"number\">" + escapeHtml(ligand.cifValue || formatNumber(ligand.distance, 4)) + "</td>" +
-          "<td>" + escapeHtml(ligand.symmetry) + "</td>" +
+          "<td>" + symOperationCellHtml(state, ligand.symCode) + "</td>" +
         "</tr>"
       );
     }).join("");
