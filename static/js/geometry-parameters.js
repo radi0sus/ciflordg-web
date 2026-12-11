@@ -1545,6 +1545,7 @@
           "<td class=\"number\">" + formatNumber(o.theta, 4) + "</td>" +
           "<td class=\"number\">" + formatNumber(o.thetaMin, 4) + "</td>" +
           "<td class=\"number\">" + formatNumber(o.thetaMax, 4) + "</td>" +
+          "<td><button type=\"button\" data-geom-remove-octa=\"" + escapeHtml(result.id) + "\">Remove</button></td>" +
         "</tr>"
       );
     }).join("");
@@ -1562,6 +1563,7 @@
             "<th>Θ /°</th>" +
             "<th>Θ<sub>min</sub> /°</th>" +
             "<th>Θ<sub>max</sub> /°</th>" +
+            "<th>Remove</th>" +
           "</tr>" +
         "</thead>" +
         "<tbody>" + rows + "</tbody>" +
@@ -1665,6 +1667,20 @@
       
         resultsBox.addEventListener("click", function (event) {
           var button = event.target;
+
+          if (button.matches("button[data-geom-remove-octa]")) {
+            var octaId = button.getAttribute("data-geom-remove-octa");
+
+            // Removes only the octahedral row; the CShM row stays.
+            (state.geometryResults || []).forEach(function (result) {
+              if (result.id === octaId) {
+                result.octahedral = null;
+              }
+            });
+
+            renderAll();
+            return;
+          }
       
           if (!button.matches("button[data-geom-remove]")) {
             return;
