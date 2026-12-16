@@ -338,12 +338,17 @@ The ORTEP Plot tab supports:
 - fallback atom drawing for atoms without anisotropic displacement parameters
 - probability-level selection for displacement ellipsoids
 - automatic or fixed drawing scale
-- separate control of bond width and ORTEP ellipsoid line width
+- size-adaptive bond width and ORTEP line width: the bond width is a physical thickness in Å (0.01–0.30 Å), so bonds keep the same proportion to the ellipsoids for small and large structures; ellipsoid lines, outlines, halos and shadows scale with the drawing (lines keep a minimum width of about half a pixel). Older saved pixel values are converted automatically
 - label display and label-size controls
 - optional carbon and hydrogen labels
 - optional hydrogen atom display (all, heteroatom-only, or hidden)
 - optional addition of coordinate hydrogen atoms missing from CIF geometry bonds
-- two-colored bond drawing
+- two-colored bond drawing (every element, including C and H, uses its element colour)
+- element colour schemes: ciflordg (default), XtalContacts, Jmol (CPK), Grayscale (publication), with per-element colour overrides
+- atom fill modes: light (classic ORTEP), solid colour, 3D shaded (radial gradient on atoms, cylinder shading on bonds), cartoon (cel-shaded: flat colour, one hard shadow band, highlight spot and ink outline whose thickness follows "ORTEP lines"), cartoon light (the same cartoon shape in the light-mode colours: pale fill, outlines in the element colour)
+- ellipsoid styles: principal ellipses, octant (classic ORTEP cut-away octant), principal axes, outline only (no inner lines); optional inner lines on C atoms
+- style profiles: built-in profiles (ciflordg classic, Publication grayscale octant, Colour 3D, Colour octant, Cartoon, Cartoon light, Minimal outline) plus your own named profiles
+- persistent ORTEP settings with JSON export/import
 - optional bond shadows
 - bond halo toggle 
 - manual atom visibility overrides
@@ -360,7 +365,11 @@ The ORTEP Plot tab supports:
 - XYZ copy to clipboard
 - XYZ download
 
+Element colours, atom fill, probability, and all Display and Options settings are saved automatically in the browser (localStorage) and restored on the next visit. The current state can be saved as a named style profile; profiles are stored in the browser as well and can be applied, overwritten, or deleted from the "Style profiles & settings" section. That section also exports the current settings together with all your profiles as a small JSON file, imports such a file again, or resets everything to the defaults. Fragment choice, expansion limits, and manual overrides are structure-specific and are not stored. The element colour schemes (except the ciflordg default) are taken from XtalContacts; outline, fill, and label colours are derived from the element colour, and very light colours are darkened automatically for lines and labels so they stay visible on white.
+
 Hydrogen-bond annotations are added interactively. When a hydrogen atom is selected, the app searches for plausible acceptor atoms among the atoms currently visible in the ORTEP plot using simple geometric criteria. Added hydrogen bonds are drawn as dashed H···A contacts and can be removed again. The feature is intended for selected plot annotations, not for full hydrogen-bond network analysis.
+
+The plot background (Display > Plot background) is Auto, White, or Dark. Auto follows the app theme (system dark mode). A dark plot is drawn natively, not colour-inverted: outlines, labels and default bond colours are lightened, light-mode fills become dark tints of the element colour, and bond halos use the background colour. The exported SVG and PNG look exactly like the view on screen.
 
 The ORTEP figure can be inserted into the HTML preview by using the ORTEP Plot controls. The inserted figure is a frozen copy of the current ORTEP SVG view. Subsequent rotation or styling changes do not update the preview figure until the user explicitly updates it again.
 

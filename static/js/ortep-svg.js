@@ -2313,9 +2313,22 @@
     was not loaded, but normally CIFLord.Elements should exist.
   */
 
+  /*
+    Plot background for the SVG currently being built (set by makeSvg).
+    On a dark plot every element style is adapted (lighter lines/labels,
+    dark-tinted fills).
+  */
+  var currentDarkPaper = null;
+
   function styleForElement(element) {
     if (CIFLord.Elements && CIFLord.Elements.styleForElement) {
-      return CIFLord.Elements.styleForElement(element);
+      var elementStyle = CIFLord.Elements.styleForElement(element);
+
+      if (currentDarkPaper && CIFLord.Elements.adaptStyleForDark) {
+        return CIFLord.Elements.adaptStyleForDark(elementStyle, currentDarkPaper);
+      }
+
+      return elementStyle;
     }
 
     return {
@@ -2327,14 +2340,6 @@
       labelColor: "#111111",
       showRings: true
     };
-  }
-
-  function colorForElement(element) {
-    if (CIFLord.Elements && CIFLord.Elements.colorForElement) {
-      return CIFLord.Elements.colorForElement(element);
-    }
-
-    return styleForElement(element).stroke;
   }
 
   function makeRingPoints(center, axisA, axisB, steps) {
@@ -2563,8 +2568,108 @@
     /*
       Heavier ORTEP-like display parameters.
     */
-    var bondColor = options.bondColor || "#111111";
-    var bondHaloColor = options.bondHaloColor || "#ffffff";
+    /*
+      Plot background ("paper"): white, or dark when options.plotBackground
+      is "dark". Default ink colours follow the paper.
+    */
+    var darkPlot = options.plotBackground === "dark";
+    var paper = darkPlot ? "#161b26" : "#ffffff";
+
+    currentDarkPaper = darkPlot ? paper : null;
+
+    var bondColor = options.bondColor || (darkPlot ? "#e5e7eb" : "#111111");
+
+    /*
+      Atom fill mode:
+      - "light":  classic ORTEP, pale tint of the element colour (original look)
+      - "solid":  full element colour
+      - "shaded": 3D look, radial gradient with highlight (light from top left)
+    */
+    var fillMode = ["solid", "shaded", "toon", "toonLight"].indexOf(options.fillMode) >= 0
+      ? options.fillMode
+      : "light";
+    var toonInk = darkPlot ? "#e8eaed" : "#1a1a1a";
+
+    /*
+      Cartoon modes:
+      - "toon":      full element colour, black ink outline
+      - "toonLight": the colours of the light (classic ORTEP) mode - pale
+                     fill, outlines in the element colour - drawn in the
+                     cartoon shape (hard shadow band, highlight, thick outline)
+    */
+    var isToon = fillMode === "toon" || fillMode === "toonLight";
+    var toonCount = 0;
+    /*
+      Ellipsoid style (inner lines):
+      - "principal": principal ellipses, front halves (original look)
+      - "octant":    principal ellipses + shaded cut-away front octant (classic ORTEP)
+      - "axes":      principal axes as lines through the ellipsoid
+      - "outline":   boundary only, no inner lines
+    */
+    var ellipsoidStyle = ["principal", "octant", "axes", "outline"].indexOf(options.ellipsoidStyle) >= 0
+      ? options.ellipsoidStyle
+      : "principal";
+    var innerLinesOnCarbon = options.innerLinesOnCarbon === true;
+    var gradientPrefix = "og" + Math.random().toString(36).slice(2, 8) + "-";
+    var gradientDefs = {};
+
+    function mixColor(a, b, t) {
+      if (CIFLord.Elements && CIFLord.Elements.mixHex) {
+        return CIFLord.Elements.mixHex(a, b, t);
+      }
+
+      return a;
+    }
+
+    function atomBaseColor(style) {
+      return style.baseColor || style.stroke || "#808080";
+    }
+
+    function atomOutlineColor(style) {
+      if (fillMode === "toon") {
+        return toonInk;
+      }
+
+      if (fillMode === "toonLight") {
+        return style.stroke || "#333333";
+      }
+
+      if (fillMode === "light") {
+        return style.stroke || "#333333";
+      }
+
+      return mixColor(atomBaseColor(style), "#000000", 0.55);
+    }
+
+    function atomFillColor(style, isotropic) {
+      if (fillMode === "solid") {
+        return atomBaseColor(style);
+      }
+
+      if (fillMode === "shaded") {
+        var base = atomBaseColor(style);
+        var id = gradientPrefix + base.replace("#", "");
+
+        if (!gradientDefs[id]) {
+          gradientDefs[id] =
+            "<radialGradient id=\"" + id + "\" cx=\"0.4\" cy=\"0.36\" r=\"0.7\" fx=\"0.32\" fy=\"0.27\">" +
+              "<stop offset=\"0\" stop-color=\"" + mixColor(base, "#ffffff", 0.85) + "\"/>" +
+              "<stop offset=\"0.22\" stop-color=\"" + mixColor(base, "#ffffff", 0.35) + "\"/>" +
+              "<stop offset=\"0.65\" stop-color=\"" + base + "\"/>" +
+              "<stop offset=\"1\" stop-color=\"" + mixColor(base, "#000000", 0.45) + "\"/>" +
+            "</radialGradient>";
+        }
+
+        return "url(#" + id + ")";
+      }
+
+      if (isotropic) {
+        return style.isoFill || paper;
+      }
+
+      return style.fill || "#f5f5f5";
+    }
+    var bondHaloColor = options.bondHaloColor || paper;
     var twoColoredBonds = options.twoColoredBonds === true;
 
     /*
@@ -2603,7 +2708,7 @@
       Gives bonds a slightly shaded, printed-ORTEP look.
     */
     //var bondShadowColor = options.bondShadowColor || "#9ca3af";
-    var bondShadowColor = options.bondShadowColor || "#d1d5db";
+    var bondShadowColor = options.bondShadowColor || (darkPlot ? "#05070b" : "#d1d5db");
     var bondShadowWidth = options.bondShadowWidth || 4.4;
     var bondShadowDx = options.bondShadowDx || 0.75;
     var bondShadowDy = options.bondShadowDy || 0.75;
@@ -2873,47 +2978,57 @@
     */
     var referenceProjectionScale = options.referenceProjectionScale || 90;
 
-    var autoStyleScale = Math.pow(
-      Math.max(scale, 1e-6) / referenceProjectionScale,
-      0.45
-    );
-
     /*
-      Keep the automatic correction useful but not extreme.
-    */
-    autoStyleScale = Math.max(0.55, Math.min(1.80, autoStyleScale));
+      Size-adaptive styling.
 
-    /*
-      Bond width is an explicit user-facing control.
-      The value is interpreted as the base bond-core width before automatic
-      projection-size correction.
-    */
-    var userBondWidth = Number(options.bondWidth);
+      Bonds have a physical thickness in Ångström (options.bondWidthAngstrom),
+      so they keep the same proportion to the ellipsoids for small and large
+      structures alike: pixel width = Å thickness × projection scale (px/Å).
 
-    if (!isFinite(userBondWidth) || userBondWidth <= 0) {
-      userBondWidth = bondWidth;
+      Line work (ellipsoid rings, outlines) scales with the same factor
+      relative to the reference scale, with a floor so lines do not vanish
+      on very large structures. Halo and shadow margins follow as well.
+    */
+    var relativeScale = Math.max(scale, 1e-6) / referenceProjectionScale;
+
+    var bondWidthAngstrom = Number(options.bondWidthAngstrom);
+    var userBondWidth;
+
+    if (isFinite(bondWidthAngstrom) && bondWidthAngstrom > 0) {
+      userBondWidth = bondWidthAngstrom * scale;
+    } else {
+      /* Legacy pixel value (options.bondWidth) at the reference scale. */
+      var legacyBondWidth = Number(options.bondWidth);
+
+      if (!isFinite(legacyBondWidth) || legacyBondWidth <= 0) {
+        legacyBondWidth = 3.4;
+      }
+
+      userBondWidth = legacyBondWidth * relativeScale;
     }
 
     var baseBondWidth = 3.4;
     var baseHaloExtra = Math.max(0, bondHaloWidth - baseBondWidth);
     var baseShadowExtra = Math.max(0, bondShadowWidth - baseBondWidth);
 
-    bondWidth = userBondWidth * autoStyleScale;
+    bondWidth = Math.max(0.8, userBondWidth);
 
     /*
-      The white halo follows the chosen bond width, but its additional
-      margin scales more softly than the bond core.
+      The halo margin around the bond scales with the drawing, but keeps a
+      minimum so foreground bonds still visibly cut through background ones.
     */
     bondHaloWidth =
       bondWidth +
-      baseHaloExtra * Math.pow(autoStyleScale, 0.55);
+      Math.max(2.0, baseHaloExtra * relativeScale);
 
-    /*
-      The grey shadow follows the chosen bond width more closely.
-    */
     bondShadowWidth =
       bondWidth +
-      baseShadowExtra * autoStyleScale;
+      Math.max(0.5, baseShadowExtra * relativeScale);
+
+    var shadowOffsetScale = Math.max(0.6, Math.min(3, relativeScale));
+
+    bondShadowDx *= shadowOffsetScale;
+    bondShadowDy *= shadowOffsetScale;
 
     /*
       bondAtomGap is a screen-space clipping parameter, not a general style
@@ -2945,7 +3060,21 @@
       userOrtepLineScale = 1;
     }
 
-    var finalOrtepLineScale = autoStyleScale * userOrtepLineScale;
+    /* Floor of ~0.4× keeps outlines at roughly half a pixel or more. */
+    var finalOrtepLineScale = Math.max(0.38, relativeScale) * userOrtepLineScale;
+
+    /*
+      Cartoon mode draws a black ink line under each bond that is wider
+      than the bond core. Widen the white halo and the grey shadow by the
+      same amount so they keep their visible margin around the outline.
+    */
+    var toonBondInkExtra = isToon ? 5.2 * finalOrtepLineScale : 0;
+
+    if (bondHaloWidth > 0) {
+      bondHaloWidth += toonBondInkExtra;
+    }
+
+    bondShadowWidth += toonBondInkExtra;
 
     /*
       Labels are controlled independently by labelFontSize.
@@ -3239,13 +3368,75 @@
         "\" stroke-linejoin=\"round\"/>";
     }
 
+    /*
+      Cartoon (cel-shaded) atom: flat base colour, one hard-edged shadow
+      band toward the bottom right, a white highlight spot, thick ink outline.
+    */
+    function toonShapeSvg(hull, style) {
+      if (!hull || hull.length < 3) {
+        return "";
+      }
+
+      var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+      hull.forEach(function (p) {
+        minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+        minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+      });
+
+      var w = maxX - minX;
+      var h = maxY - minY;
+      var cx = (minX + maxX) / 2;
+      var cy = (minY + maxY) / 2;
+      var light = fillMode === "toonLight";
+      var base = light ? (style.fill || "#ffffff") : atomBaseColor(style);
+      var shadow = light && !darkPlot
+        ? mixColor(base, style.stroke || "#333333", 0.3)
+        : mixColor(base, "#000000", 0.38);
+      var ink = light ? (style.stroke || "#333333") : toonInk;
+      var id = gradientPrefix + "t" + (toonCount++);
+      var pts = hull.map(function (p) {
+        return p.x.toFixed(2) + "," + p.y.toFixed(2);
+      }).join(" ");
+      /* Outline thickness follows the "ORTEP lines" slider. */
+      var inkWidth = 3.4 * finalOrtepLineScale;
+      var r = Math.min(w, h);
+
+      gradientDefs[id] = "<clipPath id=\"" + id + "\"><polygon points=\"" + pts + "\"/></clipPath>";
+
+      /*
+        One hard shadow band: the hull is filled dark, then the base colour
+        is drawn as the same hull shifted toward the light (top left),
+        clipped to the atom, leaving a crescent bottom right.
+      */
+      var shifted = hull.map(function (p) {
+        return (p.x - w * 0.16).toFixed(2) + "," + (p.y - h * 0.16).toFixed(2);
+      }).join(" ");
+      var bandSvg =
+        "<polygon points=\"" + pts + "\" fill=\"" + shadow + "\"/>" +
+        "<polygon points=\"" + shifted + "\" fill=\"" + base + "\"/>";
+
+      return "<g clip-path=\"url(#" + id + ")\">" +
+          bandSvg +
+          "<ellipse cx=\"" + (cx - w * 0.2).toFixed(2) + "\" cy=\"" + (cy - h * 0.22).toFixed(2) +
+            "\" rx=\"" + (r * 0.16).toFixed(2) + "\" ry=\"" + (r * 0.1).toFixed(2) +
+            "\" transform=\"rotate(-35 " + (cx - w * 0.2).toFixed(2) + " " + (cy - h * 0.22).toFixed(2) + ")\"" +
+            " fill=\"#ffffff\" fill-opacity=\"0.9\"/>" +
+        "</g>" +
+        "<polygon points=\"" + pts + "\" fill=\"none\" stroke=\"" + ink + "\" stroke-width=\"" + inkWidth.toFixed(2) + "\" stroke-linejoin=\"round\"/>";
+    }
+
     function filledEllipsoidSvg(atom, axes, style) {
       var hull = projectedEllipsoidHull(atom, axes);
 
+      if (isToon) {
+        return toonShapeSvg(hull, style);
+      }
+
       return polygonSvg(
         hull,
-        style.fill || "#f5f5f5",
-        style.stroke || "#333333",
+        atomFillColor(style, false),
+        atomOutlineColor(style),
         Math.max(
           0.8 * finalOrtepLineScale,
           (style.ellipsoidWidth || 1.2) * 0.75 * finalOrtepLineScale
@@ -3460,15 +3651,6 @@
       };
     }
 
-    function clipBondEndpointToAtom(atom, centerPoint, otherPoint) {
-      return clipBondEndpointToAtomWithGap(
-        atom,
-        centerPoint,
-        otherPoint,
-        bondAtomGap
-      );
-    }
-
     var atomByKey = {};
     atoms.forEach(function (atom) {
       atomByKey[atom.key] = atom;
@@ -3502,15 +3684,6 @@
         maxX: maxX + inflate,
         minY: minY - inflate,
         maxY: maxY + inflate
-      };
-    }
-
-    function inflateBBox(b, amount) {
-      return {
-        minX: b.minX - amount,
-        maxX: b.maxX + amount,
-        minY: b.minY - amount,
-        maxY: b.maxY + amount
       };
     }
 
@@ -3574,31 +3747,11 @@
       };
     }
 
-    function bondVisualBBox(bond) {
-      var a = atomByKey[bond.atom1Key];
-      var b = atomByKey[bond.atom2Key];
-
-      if (!a || !b) {
-        return null;
-      }
-
-      var pa = screenPoint(a.cart);
-      var pb = screenPoint(b.cart);
-      var inflate = Math.max(4, bondHaloWidth * 0.55);
-
-      return {
-        minX: Math.min(pa.x, pb.x) - inflate,
-        maxX: Math.max(pa.x, pb.x) + inflate,
-        minY: Math.min(pa.y, pb.y) - inflate,
-        maxY: Math.max(pa.y, pb.y) + inflate
-      };
-    }
-
     /*
       Precise bond geometry for label collision checks.
 
-      bondVisualBBox() above returns the axis-aligned bounding box of the
-      bond's endpoints. That is a good approximation of the rendered stroke
+      An axis-aligned bounding box of the bond's endpoints (the earlier
+      approach) is a good approximation of the rendered stroke
       for roughly horizontal/vertical bonds (the bbox is a thin strip), but
       for diagonal bonds (NE/SE/SW/NW) it balloons into a large square that
       covers most of the space between the two atoms - far more than the
@@ -4114,7 +4267,7 @@
         "\" y=\"" + placement.y.toFixed(2) +
         "\" font-family=\"Arial, sans-serif\" font-size=\"" + labelFontSize +
         "\" fill=\"" + (style.labelColor || "#111111") +
-        "\" stroke=\"#ffffff\" stroke-width=\"" + labelHaloWidth +
+        "\" stroke=\"" + paper + "\" stroke-width=\"" + labelHaloWidth +
         "\" paint-order=\"stroke fill\" stroke-linejoin=\"round\">" +
        atomLabelSvg(atom) +
        "</text>";
@@ -4156,16 +4309,63 @@
       }
 
       /*
-        User preference:
-        C and H are black in two-colored bonds.
+        Two-colored bonds use the element colour for every element
+        (including C and H).
       */
-      if (atom.element === "C" || atom.element === "H") {
-        return bondColor;
-      }
-
       var style = styleForElement(atom.element);
 
+      if (fillMode === "shaded" || fillMode === "toon") {
+        return atomBaseColor(style);
+      }
+
       return style.stroke || bondColor;
+    }
+
+    /*
+      3D shaded mode: bonds become cylinders. A linear gradient runs
+      across the bond (perpendicular to it) in user space, lit from the
+      top left like the shaded ellipsoids.
+    */
+    var cylinderCount = 0;
+
+    function bondStroke(color, ax, ay, bx, by, width) {
+      if (fillMode !== "shaded") {
+        return color;
+      }
+
+      var dx = bx - ax;
+      var dy = by - ay;
+      var len = Math.sqrt(dx * dx + dy * dy);
+
+      if (len < 1e-6) {
+        return color;
+      }
+
+      var nx = -dy / len;
+      var ny = dx / len;
+
+      /* Let the start of the gradient face the light (top left). */
+      if (nx + ny > 0) {
+        nx = -nx;
+        ny = -ny;
+      }
+
+      var mx = (ax + bx) / 2;
+      var my = (ay + by) / 2;
+      var h = width / 2;
+      var id = gradientPrefix + "b" + (cylinderCount++);
+
+      gradientDefs[id] =
+        "<linearGradient id=\"" + id + "\" gradientUnits=\"userSpaceOnUse\"" +
+          " x1=\"" + (mx + nx * h).toFixed(2) + "\" y1=\"" + (my + ny * h).toFixed(2) + "\"" +
+          " x2=\"" + (mx - nx * h).toFixed(2) + "\" y2=\"" + (my - ny * h).toFixed(2) + "\">" +
+          "<stop offset=\"0\" stop-color=\"" + mixColor(color, "#000000", 0.2) + "\"/>" +
+          "<stop offset=\"0.28\" stop-color=\"" + mixColor(color, "#ffffff", 0.6) + "\"/>" +
+          "<stop offset=\"0.62\" stop-color=\"" + color + "\"/>" +
+          "<stop offset=\"1\" stop-color=\"" + mixColor(color, "#000000", 0.5) + "\"/>" +
+        "</linearGradient>";
+
+      return "url(#" + id + ")";
     }
 
     visibleBonds.forEach(function (bond) {
@@ -4278,7 +4478,7 @@
             y1,
             midX,
             midY,
-            colorA,
+            bondStroke(colorA, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth),
             bondWidth,
             "butt",
             bondDashArray
@@ -4289,7 +4489,7 @@
             midY,
             x2,
             y2,
-            colorB,
+            bondStroke(colorB, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth),
             bondWidth,
             "butt",
             bondDashArray
@@ -4301,11 +4501,45 @@
             y1,
             x2,
             y2,
-            bondColor,
+            fillMode === "shaded"
+              ? bondStroke(mixColor(bondColor, "#ffffff", 0.4), paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth)
+              : bondColor,
             bondWidth,
             bondLineCap,
             bondDashArray
           );
+      }
+
+      if (fillMode === "toon") {
+        if (!twoColoredBonds) {
+          coreBondSvg = makeLineSvg(x1, y1, x2, y2, darkPlot ? "#7b8390" : "#d9d9d9", bondWidth, "butt", bondDashArray);
+        }
+
+        coreBondSvg =
+          makeLineSvg(x1, y1, x2, y2, toonInk, bondWidth + toonBondInkExtra, "round", bondDashArray) +
+          coreBondSvg;
+      }
+
+      if (fillMode === "toonLight") {
+        /* Pale bond core, outlined in the element colour (light-mode colours). */
+        var inkWidthBond = bondWidth + toonBondInkExtra;
+
+        if (twoColoredBonds) {
+          var midLX = ((paCore.x + pbCore.x) / 2).toFixed(2);
+          var midLY = ((paCore.y + pbCore.y) / 2).toFixed(2);
+          var inkA = bondCoreColorForAtom(a);
+          var inkB = bondCoreColorForAtom(b);
+
+          coreBondSvg =
+            makeLineSvg(x1, y1, midLX, midLY, inkA, inkWidthBond, "butt", bondDashArray) +
+            makeLineSvg(midLX, midLY, x2, y2, inkB, inkWidthBond, "butt", bondDashArray) +
+            makeLineSvg(x1, y1, midLX, midLY, mixColor(inkA, paper, 0.6), bondWidth, "butt", bondDashArray) +
+            makeLineSvg(midLX, midLY, x2, y2, mixColor(inkB, paper, 0.6), bondWidth, "butt", bondDashArray);
+        } else {
+          coreBondSvg =
+            makeLineSvg(x1, y1, x2, y2, bondColor, inkWidthBond, "round", bondDashArray) +
+            makeLineSvg(x1, y1, x2, y2, mixColor(bondColor, paper, 0.78), bondWidth, "butt", bondDashArray);
+        }
       }
 
       var haloBondSvg = "";
@@ -4428,7 +4662,7 @@
             y1,
             x2,
             y2,
-            hbond.color || "#2563eb",
+            hbond.color || (darkPlot ? "#60a5fa" : "#2563eb"),
             hbondWidth,
             "round",
             hbondDashArray
@@ -4441,7 +4675,7 @@
     */
     atoms.forEach(function (atom) {
       var style = styleForElement(atom.element);
-      var color = style.stroke;
+      var color = atomOutlineColor(style);
       var axes = getAxesForAtom(atom);
       var centerProjected = screenPoint(atom.cart);
       
@@ -4469,23 +4703,72 @@
           hide bonds and ellipsoids behind them.
         */
         var ringSvg = "";
+        var innerLineWidth = atom.element === "H"
+          ? hydrogenEllipsoidLineWidth
+          : (style.ellipsoidWidth
+              ? style.ellipsoidWidth * finalOrtepLineScale
+              : ellipsoidLineWidth);
+        var wantsInnerLines =
+          style.showRings !== false ||
+          (innerLinesOnCarbon && atom.element === "C");
+        var effectiveStyle = ellipsoidStyle;
 
-        if (style.showRings !== false) {
+        if (atom.element === "H" && effectiveStyle !== "principal") {
+          effectiveStyle = "outline";
+        }
+
+        if (!wantsInnerLines || effectiveStyle === "outline") {
+          effectiveStyle = "none";
+        }
+
+        /* Axis directions pointing toward the viewer (toward viewer = -viewZ). */
+        var frontAxes = axes.map(function (axis) {
+          return dot3(axis, bestView.view.z) > 0 ? scale3(axis, -1) : axis;
+        });
+
+        if (effectiveStyle === "octant") {
+          var octantFill = fillMode === "light"
+            ? mixColor(color, paper, 0.35)
+            : mixColor(atomBaseColor(style), "#000000", 0.4);
+
+          ringSvg += [[0, 1], [0, 2], [1, 2]].map(function (pair) {
+            var a = frontAxes[pair[0]];
+            var b = frontAxes[pair[1]];
+            var pts = [centerProjected];
+
+            for (var k = 0; k <= 16; k++) {
+              var t = (Math.PI / 2) * k / 16;
+              pts.push(screenPoint(add3(atom.cart, add3(scale3(a, Math.cos(t)), scale3(b, Math.sin(t))))));
+            }
+
+            return polygonSvg(pts, octantFill, color, innerLineWidth * 0.75);
+          }).join("");
+        }
+
+        if (effectiveStyle === "axes") {
+          ringSvg += frontAxes.map(function (axis) {
+            var p1 = screenPoint(add3(atom.cart, axis));
+            var p2 = screenPoint(sub3(atom.cart, axis));
+
+            return "<line x1=\"" + p1.x.toFixed(2) + "\" y1=\"" + p1.y.toFixed(2) +
+              "\" x2=\"" + p2.x.toFixed(2) + "\" y2=\"" + p2.y.toFixed(2) +
+              "\" stroke=\"" + color + "\" stroke-width=\"" + (innerLineWidth * 0.8).toFixed(2) +
+              "\" stroke-linecap=\"round\"/>";
+          }).join("");
+        }
+
+        if (effectiveStyle === "principal" || effectiveStyle === "octant") {
           var ringAxisPairs = [
             [axes[0], axes[1]],
             [axes[0], axes[2]],
             [axes[1], axes[2]]
           ];
 
-          ringSvg = rings.map(function (ring, ringIndex) {
+          ringSvg += rings.map(function (ring, ringIndex) {
             return ringPolylineSvg(
               ring,
               color,
-              atom.element === "H"
-                ? hydrogenEllipsoidLineWidth
-                : (style.ellipsoidWidth
-                    ? style.ellipsoidWidth * finalOrtepLineScale
-                    : ellipsoidLineWidth),
+              innerLineWidth,
               {
                 center: atom.cart,
                 axisA: ringAxisPairs[ringIndex][0],
@@ -4507,6 +4790,18 @@
       } else {
         var r = fallbackAtomRadiusAngstrom(atom, style) * scale;
 
+        if (isToon) {
+          var circle = [];
+
+          for (var ci = 0; ci < 48; ci++) {
+            circle.push({
+              x: centerProjected.x + r * Math.cos(2 * Math.PI * ci / 48),
+              y: centerProjected.y + r * Math.sin(2 * Math.PI * ci / 48)
+            });
+          }
+
+          drawItems.push({ layer: 10, z: centerProjected.z, svg: toonShapeSvg(circle, style) });
+        } else
         drawItems.push({
           layer: 10,
           z: centerProjected.z,
@@ -4514,7 +4809,7 @@
             "<circle cx=\"" + centerProjected.x.toFixed(2) +
             "\" cy=\"" + centerProjected.y.toFixed(2) +
             "\" r=\"" + r.toFixed(2) +
-            "\" fill=\"#ffffff\" stroke=\"" + color +
+            "\" fill=\"" + atomFillColor(style, true) + "\" stroke=\"" + color +
             "\" stroke-width=\"" + (
               style.fallbackStrokeWidth
                 ? style.fallbackStrokeWidth * finalOrtepLineScale
@@ -4582,7 +4877,12 @@
       "viewBox=\"0 0 " + width + " " + height + "\" " +
       "data-fit-scale=\"" + fitScale.toFixed(4) + "\" " +
       "data-projection-scale=\"" + scale.toFixed(4) + "\">" +
-        "<rect x=\"0\" y=\"0\" width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>" +
+        (Object.keys(gradientDefs).length
+          ? "<defs>" + Object.keys(gradientDefs).map(function (id) {
+              return gradientDefs[id];
+            }).join("") + "</defs>"
+          : "") +
+        "<rect x=\"0\" y=\"0\" width=\"100%\" height=\"100%\" fill=\"" + paper + "\"/>" +
         "<g>" +
           drawItems.map(function (item) {
             return item.svg;
@@ -4592,6 +4892,8 @@
           hitItems.join("") +
         "</g>" +
       "</svg>";
+
+    currentDarkPaper = null;
 
     return svg;
   }

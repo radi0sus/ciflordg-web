@@ -579,9 +579,9 @@
                   <div class="ortep-slider-control">
                     <div class="ortep-slider-meta">
                       <label for="ortep-input-bond-width">Bond width</label>
-                      <span id="ortep-bond-width-value" class="ortep-slider-value">3.4</span>
+                      <span id="ortep-bond-width-value" class="ortep-slider-value">0.040 Å</span>
                     </div>
-                    <input id="ortep-input-bond-width" type="range" value="3.4" min="1" max="8" step="0.1">
+                    <input id="ortep-input-bond-width" type="range" value="0.04" min="0.01" max="0.3" step="0.005">
                   </div>
 
                   <div class="ortep-slider-control">
@@ -599,6 +599,59 @@
                     </div>
                     <input id="ortep-input-label-font-size" type="range" value="14" min="8" max="32" step="1">
                   </div>
+
+                  <label>
+                    Plot background
+                    <select id="ortep-select-plot-background">
+                      <option value="auto" selected>Auto (follows app theme)</option>
+                      <option value="white">White</option>
+                      <option value="dark">Dark</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Element colours
+                    <select id="ortep-select-color-scheme"></select>
+                  </label>
+
+                  <label>
+                    Atom fill
+                    <select id="ortep-select-fill-mode">
+                      <option value="light" selected>Light (classic ORTEP)</option>
+                      <option value="solid">Solid colour</option>
+                      <option value="shaded">3D shaded</option>
+                      <option value="toon">Cartoon (cel-shaded)</option>
+                      <option value="toonLight">Cartoon light</option>
+                    </select>
+                  </label>
+
+                  <label>
+                    Ellipsoid style
+                    <select id="ortep-select-ellipsoid-style">
+                      <option value="principal" selected>Principal ellipses</option>
+                      <option value="octant">Octant (classic ORTEP)</option>
+                      <option value="axes">Principal axes</option>
+                      <option value="outline">Outline only (no inner lines)</option>
+                    </select>
+                  </label>
+
+                  <label class="checkbox-row ortep-checkbox-row">
+                    <input id="ortep-opt-show-backfaces" type="checkbox">
+                    Show ORTEP backfaces
+                  </label>
+
+                  <label class="checkbox-row ortep-checkbox-row">
+                    <input id="ortep-opt-inner-lines-c" type="checkbox">
+                    Inner lines on C atoms
+                  </label>
+
+                  <details class="ortep-color-editor-wrap">
+                    <summary>Edit element colours</summary>
+                    <div id="ortep-color-editor" class="ortep-color-editor hint">Load a CIF to edit element colours.</div>
+                    <div class="table-toolbar ortep-color-toolbar">
+                      <button id="ortep-btn-reset-colors" type="button">Reset colour overrides</button>
+                    </div>
+                  </details>
 
                   <label class="checkbox-row ortep-checkbox-row">
                     <input id="ortep-opt-fixed-drawing-scale" type="checkbox">
@@ -666,11 +719,6 @@
                     </label>
 
                     <label class="checkbox-row ortep-checkbox-row">
-                      <input id="ortep-opt-show-backfaces" type="checkbox">
-                      Show ORTEP backfaces
-                    </label>
-
-                    <label class="checkbox-row ortep-checkbox-row">
                       <input id="ortep-opt-two-colored-bonds" type="checkbox" checked>
                       Two-colored bonds
                     </label>
@@ -700,6 +748,33 @@
                       Add coordinate H atoms missing from CIF bonds
                     </label>
                   </div>
+                </div>
+              </details>
+
+              <details class="ortep-section" open>
+                <summary>Style profiles &amp; settings</summary>
+
+                <div class="ortep-section-body">
+                  <label>
+                    Style profile
+                    <select id="ortep-select-profile"></select>
+                  </label>
+                  <div class="table-toolbar ortep-settings-toolbar">
+                    <button id="ortep-btn-save-profile" type="button">Save as profile…</button>
+                    <button id="ortep-btn-delete-profile" type="button" disabled>Delete profile</button>
+                  </div>
+                  <p class="hint ortep-settings-hint">
+                    A profile stores Probability, Display and Options (colours, fill, ellipsoid style).
+                    The current settings and your profiles are saved automatically in this browser;
+                    export/import includes your profiles.
+                  </p>
+                  <div class="table-toolbar ortep-settings-toolbar">
+                    <button id="ortep-btn-export-settings" type="button">Export settings</button>
+                    <button id="ortep-btn-import-settings" type="button">Import settings</button>
+                    <button id="ortep-btn-reset-settings" type="button">Reset to defaults</button>
+                    <input id="ortep-input-import-settings" type="file" accept=".json,application/json" hidden>
+                  </div>
+                  <p id="ortep-settings-status" class="hint"></p>
                 </div>
               </details>
 

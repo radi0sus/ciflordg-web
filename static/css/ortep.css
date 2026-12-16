@@ -332,14 +332,25 @@
    ORTEP dark mode SVG handling
    ------------------------------------------------- */
 
+/*
+  The ORTEP is drawn natively for its plot background (Display >
+  Plot background), never colour-inverted, so the screen shows exactly
+  the colours of the exported SVG/PNG. The box matches the plot paper.
+*/
 @media (prefers-color-scheme: dark) {
   .ortep-svg-box {
-    background: #020617;
+    background: #ffffff;
+    border-color: #475569;
+    box-shadow: 0 1px 10px rgba(0, 0, 0, 0.35);
   }
+}
 
-  .ortep-svg-box svg {
-    filter: invert(1) hue-rotate(180deg) saturate(0.9) contrast(0.95);
-  }
+.ortep-svg-box.ortep-plot-dark {
+  background: #161b26;
+}
+
+.ortep-svg-box.ortep-plot-dark svg {
+  background: #161b26;
 }
 
 /* -------------------------------------------------
@@ -374,4 +385,90 @@
   .ortep-svg-box {
     min-height: 460px;
   }
+}
+/* -------------------------------------------------
+   ORTEP element colour editor and settings
+   ------------------------------------------------- */
+
+.ortep-color-editor-wrap {
+  margin: 0.45rem 0 0.55rem;
+}
+
+.ortep-color-editor-wrap > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.82rem;
+  user-select: none;
+}
+
+.ortep-color-editor-wrap > summary:hover {
+  color: var(--text);
+}
+
+.ortep-color-editor {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.3rem 0.6rem;
+  margin-top: 0.45rem;
+}
+
+.ortep-color-editor.hint {
+  display: block;
+}
+
+.ortep-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+}
+
+.ortep-section-body .ortep-color-row input[type="color"] {
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 1.5rem;
+  padding: 0.1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  cursor: pointer;
+}
+
+.ortep-color-el {
+  min-width: 1.6rem;
+  font-size: 0.84rem;
+  font-weight: 650;
+}
+
+.ortep-color-hex {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.74rem;
+}
+
+.ortep-color-row.is-override .ortep-color-hex {
+  color: var(--accent);
+}
+
+.ortep-color-reset {
+  flex: 0 0 auto;
+  padding: 0 0.35rem;
+  font-size: 0.8rem;
+  line-height: 1.4;
+}
+
+.ortep-color-reset[hidden] {
+  display: none;
+}
+
+.ortep-color-toolbar,
+.ortep-settings-toolbar {
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.ortep-settings-hint {
+  margin-top: 0;
 }

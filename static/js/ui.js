@@ -417,6 +417,13 @@
     document.querySelectorAll(".tab").forEach(function (tab) {
       var isActive = tab.getAttribute("data-tab") === name;
       tab.classList.toggle("active", isActive);
+
+      /* Phone layout: keep the active tab visible in the scrollable tab row. */
+      var bar = tab.parentElement;
+
+      if (isActive && bar && bar.scrollWidth > bar.clientWidth) {
+        bar.scrollLeft = Math.max(0, tab.offsetLeft - (bar.clientWidth - tab.offsetWidth) / 2);
+      }
     });
 
     document.querySelectorAll(".tab-page").forEach(function (page) {
@@ -575,31 +582,6 @@
     );
   }
 
-  function makeSimpleTable(items, valueHeader) {
-    if (!items.length) {
-      return "<p class=\"hint\">No entries for current selection.</p>";
-    }
-
-    var rows = items.map(function (item) {
-      return (
-        "<tr>" +
-          "<td>" + item.atomsHtml + "</td>" +
-          "<td class=\"number\">" + item.value + "</td>" +
-        "</tr>"
-      );
-    }).join("");
-
-    return (
-      "<table class=\"data-table\">" +
-        "<thead><tr>" +
-          "<th>Atoms</th>" +
-          "<th>" + valueHeader + "</th>" +
-        "</tr></thead>" +
-        "<tbody>" + rows + "</tbody>" +
-      "</table>"
-    );
-  }
-
   function makeAddedDistancesManagerTable(items) {
     if (!items.length) {
       return "<p class=\"hint\">No added interatomic distances.</p>";
@@ -641,10 +623,6 @@
     return "<sup>" + symbol + "</sup>";
   }
 
-  function formatSymmetrySymbolText(symbol) {
-    return String(symbol || "");
-  }
-
   function formatSymmetryOperationHtml(operation) {
     return escapeHtml(operation || "").replace(/([XYZxyz])/g, function (m) {
       return "<i>" + m.toLowerCase() + "</i>";
@@ -663,7 +641,7 @@
     return (
       "<p class=\"symmetry-note\"><strong>" + label + "</strong> " +
       notes.map(function (n) {
-        return "(" + escapeHtml(formatSymmetrySymbolText(n.symbol)) + ") " + formatSymmetryOperationHtml(n.operation);
+        return "(" + escapeHtml(String(n.symbol || "")) + ") " + formatSymmetryOperationHtml(n.operation);
       }).join("; ") +
       ".</p>"
     );
@@ -701,22 +679,6 @@
     setHTML("selection-tables", html);
   }
 
-  function median(values) {
-    if (!values.length) return null;
-
-    var sorted = values.slice().sort(function (a, b) {
-      return a - b;
-    });
-
-    var mid = Math.floor(sorted.length / 2);
-
-    if (sorted.length % 2) {
-      return sorted[mid];
-    }
-
-    return (sorted[mid - 1] + sorted[mid]) / 2;
-  }
-
   function sampleStdDev(values, mean) {
     if (values.length < 2) return null;
 
@@ -725,24 +687,6 @@
     }, 0);
 
     return Math.sqrt(sum / (values.length - 1));
-  }
-
-  function populationStdDev(values, mean) {
-    if (!values.length) return null;
-
-    var sum = values.reduce(function (acc, v) {
-      return acc + Math.pow(v - mean, 2);
-    }, 0);
-
-    return Math.sqrt(sum / values.length);
-  }
-
-  function standardErrorFromScatter(values, sampleStd) {
-    if (values.length < 2 || sampleStd === null || sampleStd === undefined) {
-      return null;
-    }
-
-    return sampleStd / Math.sqrt(values.length);
   }
 
   function mean(values) {

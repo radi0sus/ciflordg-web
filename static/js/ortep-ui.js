@@ -91,8 +91,8 @@
       ortep.options.probability = 50;
     }
 
-    if (typeof ortep.options.bondWidth !== "number") {
-      ortep.options.bondWidth = 3.4;
+    if (typeof ortep.options.bondWidthA !== "number") {
+      ortep.options.bondWidthA = 0.04;
     }
 
     if (typeof ortep.options.ortepLineScale !== "number") {
@@ -163,7 +163,446 @@
       ortep.options.addMissingHydrogenAtoms = true;
     }
 
+    if (typeof ortep.options.colorScheme !== "string") {
+      ortep.options.colorScheme = "ciflordg";
+    }
+
+    if (!ortep.options.colorOverrides || typeof ortep.options.colorOverrides !== "object") {
+      ortep.options.colorOverrides = {};
+    }
+
+    if (typeof ortep.options.fillMode !== "string") {
+      ortep.options.fillMode = "light";
+    }
+
+    if (typeof ortep.options.ellipsoidStyle !== "string") {
+      ortep.options.ellipsoidStyle = "principal";
+    }
+
+    if (typeof ortep.options.innerLinesOnCarbon !== "boolean") {
+      ortep.options.innerLinesOnCarbon = false;
+    }
+
+    if (PLOT_BACKGROUNDS.indexOf(ortep.options.plotBackground) < 0) {
+      ortep.options.plotBackground = "auto";
+    }
+
     return ortep;
+  }
+
+  /* -------------------------------------------------
+     Persistent ORTEP settings (localStorage, JSON export/import)
+
+     Covers Probability, Display and Options, plus element colours
+     and atom fill. Fragment choice, expansion limits and manual
+     overrides are structure-specific and not stored.
+     ------------------------------------------------- */
+
+  var SETTINGS_STORAGE_KEY = "ciflordg.ortep.settings.v1";
+  var FILL_MODES = ["light", "solid", "shaded", "toon", "toonLight"];
+  var ELLIPSOID_STYLES = ["principal", "octant", "axes", "outline"];
+  var PLOT_BACKGROUNDS = ["auto", "white", "dark"];
+  var PROFILES_STORAGE_KEY = "ciflordg.ortep.profiles.v1";
+
+  /* Built-in style profiles: partial settings applied on top of the defaults. */
+  var BUILTIN_PROFILES = {
+    classic: {
+      name: "ciflordg classic",
+      settings: {}
+    },
+    publication: {
+      name: "Publication (grayscale, octant)",
+      settings: {
+        colorScheme: "gray",
+        fillMode: "light",
+        ellipsoidStyle: "octant",
+        innerLinesOnCarbon: true,
+        twoColoredBonds: false,
+        bondShadows: false
+      }
+    },
+    colour3d: {
+      name: "Colour 3D (Jmol, shaded)",
+      settings: {
+        colorScheme: "jmol",
+        fillMode: "shaded",
+        ellipsoidStyle: "outline"
+      }
+    },
+    colourOctant: {
+      name: "Colour octant (XtalContacts)",
+      settings: {
+        colorScheme: "xtalcontacts",
+        fillMode: "solid",
+        ellipsoidStyle: "octant",
+        innerLinesOnCarbon: true
+      }
+    },
+    cartoon: {
+      name: "Cartoon",
+      settings: {
+        colorScheme: "jmol",
+        fillMode: "toon",
+        ellipsoidStyle: "outline",
+        bondWidthA: 0.055,
+        bondShadows: false
+      }
+    },
+    cartoonLight: {
+      name: "Cartoon light",
+      settings: {
+        fillMode: "toonLight",
+        ellipsoidStyle: "outline",
+        bondWidthA: 0.055,
+        bondShadows: false
+      }
+    },
+    minimal: {
+      name: "Minimal outline",
+      settings: {
+        fillMode: "light",
+        ellipsoidStyle: "outline",
+        bondShadows: false
+      }
+    }
+  };
+
+  var SETTINGS_SPEC = {
+    probability: { type: "choice", values: [30, 50, 70, 90], fallback: 50 },
+
+    bondWidthA: { type: "number", min: 0.01, max: 0.3, fallback: 0.04 },
+    ortepLineScale: { type: "number", min: 0.3, max: 3, fallback: 1 },
+    labelFontSize: { type: "number", min: 8, max: 32, fallback: 14 },
+    fixedDrawingScale: { type: "boolean", fallback: false },
+    projectionScale: { type: "number", min: 10, max: 500, fallback: 80 },
+
+    showLabels: { type: "boolean", fallback: true },
+    labelCarbon: { type: "boolean", fallback: false },
+    labelHydrogen: { type: "boolean", fallback: false },
+    showBackfaces: { type: "boolean", fallback: false },
+    twoColoredBonds: { type: "boolean", fallback: true },
+    bondShadows: { type: "boolean", fallback: true },
+    zeroBondGap: { type: "boolean", fallback: false },
+    showHydrogen: { type: "boolean", fallback: false },
+    showHeteroatomHydrogen: { type: "boolean", fallback: true },
+    addMissingHydrogenAtoms: { type: "boolean", fallback: true },
+
+    colorScheme: { type: "scheme", fallback: "ciflordg" },
+    fillMode: { type: "choice", values: FILL_MODES, fallback: "light" },
+    ellipsoidStyle: { type: "choice", values: ELLIPSOID_STYLES, fallback: "principal" },
+    innerLinesOnCarbon: { type: "boolean", fallback: false },
+    plotBackground: { type: "choice", values: PLOT_BACKGROUNDS, fallback: "auto" },
+    colorOverrides: { type: "colors", fallback: {} }
+  };
+
+  var saveSettingsTimer = null;
+
+  function sanitizeSetting(spec, value) {
+    if (spec.type === "number") {
+      value = Number(value);
+
+      if (!isFinite(value)) {
+        return undefined;
+      }
+
+      return Math.min(spec.max, Math.max(spec.min, value));
+    }
+
+    if (spec.type === "boolean") {
+      return typeof value === "boolean" ? value : undefined;
+    }
+
+    if (spec.type === "choice") {
+      if (typeof spec.values[0] === "number") {
+        value = Number(value);
+      }
+
+      return spec.values.indexOf(value) >= 0 ? value : undefined;
+    }
+
+    if (spec.type === "scheme") {
+      var schemes = CIFLord.Elements && CIFLord.Elements.colorSchemes || {};
+
+      return typeof value === "string" && schemes[value] ? value : undefined;
+    }
+
+    if (spec.type === "colors") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return undefined;
+      }
+
+      var out = {};
+
+      Object.keys(value).forEach(function (el) {
+        var name = String(el).replace(/[^A-Za-z]/g, "");
+
+        if (name && name.length <= 3 && /^#[0-9a-fA-F]{6}$/.test(String(value[el]))) {
+          name = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+          out[name] = String(value[el]).toLowerCase();
+        }
+      });
+
+      return out;
+    }
+
+    return undefined;
+  }
+
+  function sanitizeSettings(raw) {
+    var out = {};
+
+    if (!raw || typeof raw !== "object") {
+      return out;
+    }
+
+    /*
+      Migration: "bondWidth" used to be a pixel width at the reference
+      scale of 90 px/Å. It is now a physical thickness in Å (bondWidthA).
+    */
+    if (raw.bondWidthA === undefined && isFinite(Number(raw.bondWidth))) {
+      raw = Object.assign({}, raw, { bondWidthA: Number(raw.bondWidth) / 90 });
+    }
+
+    Object.keys(SETTINGS_SPEC).forEach(function (key) {
+      if (!Object.prototype.hasOwnProperty.call(raw, key)) {
+        return;
+      }
+
+      var value = sanitizeSetting(SETTINGS_SPEC[key], raw[key]);
+
+      if (value !== undefined) {
+        out[key] = value;
+      }
+    });
+
+    return out;
+  }
+
+  function defaultSettings() {
+    var out = {};
+
+    Object.keys(SETTINGS_SPEC).forEach(function (key) {
+      var fallback = SETTINGS_SPEC[key].fallback;
+
+      out[key] = fallback && typeof fallback === "object"
+        ? JSON.parse(JSON.stringify(fallback))
+        : fallback;
+    });
+
+    return out;
+  }
+
+  function collectSettings(state) {
+    var options = ensureState(state).options;
+    var out = {};
+
+    Object.keys(SETTINGS_SPEC).forEach(function (key) {
+      var value = options[key];
+
+      out[key] = value && typeof value === "object"
+        ? JSON.parse(JSON.stringify(value))
+        : value;
+    });
+
+    return out;
+  }
+
+  function applySettingsToOptions(options, settings) {
+    Object.keys(settings || {}).forEach(function (key) {
+      var value = settings[key];
+
+      options[key] = value && typeof value === "object"
+        ? JSON.parse(JSON.stringify(value))
+        : value;
+    });
+  }
+
+  function loadStoredSettings() {
+    try {
+      var text = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+
+      return text ? sanitizeSettings(JSON.parse(text)) : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveSettingsNow(state) {
+    try {
+      window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(collectSettings(state)));
+    } catch (e) {
+      /* storage unavailable (private mode, blocked site data) */
+    }
+  }
+
+  function scheduleSaveSettings(state) {
+    clearTimeout(saveSettingsTimer);
+    saveSettingsTimer = setTimeout(function () {
+      saveSettingsNow(state);
+    }, 250);
+  }
+
+  function loadUserProfiles() {
+    try {
+      var text = window.localStorage.getItem(PROFILES_STORAGE_KEY);
+      return sanitizeProfiles(text ? JSON.parse(text) : {});
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveUserProfiles(profiles) {
+    try {
+      window.localStorage.setItem(PROFILES_STORAGE_KEY, JSON.stringify(profiles));
+    } catch (e) {
+      /* storage unavailable */
+    }
+  }
+
+  function sanitizeProfiles(raw) {
+    var out = {};
+
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+      return out;
+    }
+
+    Object.keys(raw).forEach(function (name) {
+      var clean = String(name).trim().slice(0, 60);
+      var settings = sanitizeSettings(raw[name]);
+
+      if (clean && Object.keys(settings).length) {
+        out[clean] = settings;
+      }
+    });
+
+    return out;
+  }
+
+  function fillProfileSelect(selectedValue) {
+    var select = $("ortep-select-profile");
+
+    if (!select) {
+      return;
+    }
+
+    var user = loadUserProfiles();
+    var userNames = Object.keys(user).sort(function (a, b) {
+      return a.toLowerCase() < b.toLowerCase() ? -1 : 1;
+    });
+
+    select.innerHTML =
+      "<option value=\"\">— choose a profile —</option>" +
+      "<optgroup label=\"Built-in\">" +
+        Object.keys(BUILTIN_PROFILES).map(function (key) {
+          return "<option value=\"builtin:" + escapeHtml(key) + "\">" + escapeHtml(BUILTIN_PROFILES[key].name) + "</option>";
+        }).join("") +
+      "</optgroup>" +
+      (userNames.length
+        ? "<optgroup label=\"My profiles\">" +
+            userNames.map(function (name) {
+              return "<option value=\"user:" + escapeHtml(name) + "\">" + escapeHtml(name) + "</option>";
+            }).join("") +
+          "</optgroup>"
+        : "");
+
+    select.value = selectedValue || "";
+
+    if (select.value !== (selectedValue || "")) {
+      select.value = "";
+    }
+
+    var deleteButton = $("ortep-btn-delete-profile");
+
+    if (deleteButton) {
+      deleteButton.disabled = select.value.indexOf("user:") !== 0;
+    }
+  }
+
+  var darkSchemeQuery = window.matchMedia
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : null;
+
+  /* "auto" follows the app theme (the system dark mode). */
+  function effectivePlotBackground(options) {
+    if (options.plotBackground === "dark" || options.plotBackground === "white") {
+      return options.plotBackground;
+    }
+
+    return darkSchemeQuery && darkSchemeQuery.matches ? "dark" : "white";
+  }
+
+  function applyColorSettings(options) {
+    if (CIFLord.Elements && CIFLord.Elements.setColorScheme) {
+      CIFLord.Elements.setColorScheme(options.colorScheme, options.colorOverrides);
+    }
+  }
+
+  function fillColorSchemeSelect() {
+    var select = $("ortep-select-color-scheme");
+    var schemes = CIFLord.Elements && CIFLord.Elements.colorSchemes;
+
+    if (!select || !schemes || select.options.length) {
+      return;
+    }
+
+    select.innerHTML = Object.keys(schemes).map(function (key) {
+      return "<option value=\"" + escapeHtml(key) + "\">" + escapeHtml(schemes[key].name) + "</option>";
+    }).join("");
+  }
+
+  function colorEditorElements(state) {
+    var ortep = ensureState(state);
+    var atoms = ortep.fragment && ortep.fragment.atoms && ortep.fragment.atoms.length
+      ? ortep.fragment.atoms
+      : (ortep.model && ortep.model.atoms) || [];
+    var seen = {};
+
+    atoms.forEach(function (atom) {
+      if (atom && atom.element) {
+        seen[atom.element] = true;
+      }
+    });
+
+    Object.keys(ortep.options.colorOverrides || {}).forEach(function (el) {
+      seen[el] = true;
+    });
+
+    return Object.keys(seen).sort(function (a, b) {
+      return atomicNumber(b) - atomicNumber(a) || (a < b ? -1 : 1);
+    });
+  }
+
+  function renderColorEditor(state) {
+    var box = $("ortep-color-editor");
+
+    if (!box) {
+      return;
+    }
+
+    var ortep = ensureState(state);
+    var elements = colorEditorElements(state);
+    var overrides = ortep.options.colorOverrides || {};
+
+    if (!elements.length) {
+      box.className = "ortep-color-editor hint";
+      box.innerHTML = "Load a CIF to edit element colours.";
+      return;
+    }
+
+    box.className = "ortep-color-editor";
+    box.innerHTML = elements.map(function (el) {
+      var isOverride = !!overrides[el];
+      var color = isOverride
+        ? overrides[el]
+        : CIFLord.Elements.baseColorForElement(el, ortep.options.colorScheme);
+
+      return "<div class=\"ortep-color-row" + (isOverride ? " is-override" : "") + "\">" +
+        "<input type=\"color\" data-ortep-color-el=\"" + escapeHtml(el) + "\" value=\"" + escapeHtml(color) + "\" aria-label=\"Colour of " + escapeHtml(el) + "\">" +
+        "<span class=\"ortep-color-el\">" + escapeHtml(el) + "</span>" +
+        "<span class=\"ortep-color-hex\">" + escapeHtml(color) + "</span>" +
+        "<button type=\"button\" class=\"ortep-color-reset\" data-ortep-color-reset=\"" + escapeHtml(el) + "\" title=\"Back to scheme colour\"" + (isOverride ? "" : " hidden") + ">↺</button>" +
+      "</div>";
+    }).join("");
   }
 
   function reset(state) {
@@ -187,7 +626,7 @@
         componentId: "",
         probability: 50,
 
-        bondWidth: 3.4,
+        bondWidthA: 0.04,
         ortepLineScale: 1,
         fixedDrawingScale: false,
         projectionScale: 80,
@@ -226,6 +665,9 @@
       lastMouse: null,
       renderPending: false
     };
+
+    applySettingsToOptions(state.ortep.options, loadStoredSettings());
+    ensureState(state);
 
     renderShell(state);
   }
@@ -544,7 +986,7 @@
     var maxDepthValue = $("ortep-max-depth-value");
 
     if (bondWidthValue) {
-      bondWidthValue.textContent = Number(ortep.options.bondWidth).toFixed(1);
+      bondWidthValue.textContent = Number(ortep.options.bondWidthA).toFixed(3) + " Å";
     }
 
     if (ortepLineScaleValue) {
@@ -593,7 +1035,7 @@
     }
 
     setValue("ortep-select-probability", options.probability);
-    setValue("ortep-input-bond-width", options.bondWidth);
+    setValue("ortep-input-bond-width", options.bondWidthA);
     setValue("ortep-input-ortep-line-scale", options.ortepLineScale);
     setValue("ortep-input-projection-scale", options.projectionScale);
     setValue("ortep-input-label-font-size", options.labelFontSize);
@@ -612,6 +1054,14 @@
     setChecked("ortep-opt-bond-shadows", options.bondShadows);
     setChecked("ortep-opt-zero-bond-gap", !options.zeroBondGap);
     setChecked("ortep-opt-add-missing-h", options.addMissingHydrogenAtoms);
+
+    fillColorSchemeSelect();
+    setValue("ortep-select-color-scheme", options.colorScheme);
+    setValue("ortep-select-fill-mode", options.fillMode);
+    setValue("ortep-select-ellipsoid-style", options.ellipsoidStyle);
+    setValue("ortep-select-plot-background", options.plotBackground);
+    setChecked("ortep-opt-inner-lines-c", options.innerLinesOnCarbon);
+    renderColorEditor(state);
 
     var projectionScale = $("ortep-input-projection-scale");
 
@@ -634,7 +1084,7 @@
 
     options.probability = parseInt(numericControlValue("ortep-select-probability", 50), 10);
 
-    options.bondWidth = numericControlValue("ortep-input-bond-width", 3.4);
+    options.bondWidthA = numericControlValue("ortep-input-bond-width", 0.04);
     options.ortepLineScale = numericControlValue("ortep-input-ortep-line-scale", 1);
     options.fixedDrawingScale = $("ortep-opt-fixed-drawing-scale")
       ? $("ortep-opt-fixed-drawing-scale").checked
@@ -677,12 +1127,43 @@
       ? $("ortep-opt-add-missing-h").checked
       : true;
 
+    var schemeSelect = $("ortep-select-color-scheme");
+
+    if (schemeSelect && schemeSelect.value) {
+      options.colorScheme = schemeSelect.value;
+    }
+
+    var fillSelect = $("ortep-select-fill-mode");
+
+    if (fillSelect && FILL_MODES.indexOf(fillSelect.value) >= 0) {
+      options.fillMode = fillSelect.value;
+    }
+
+    var ellipsoidSelect = $("ortep-select-ellipsoid-style");
+
+    if (ellipsoidSelect && ELLIPSOID_STYLES.indexOf(ellipsoidSelect.value) >= 0) {
+      options.ellipsoidStyle = ellipsoidSelect.value;
+    }
+
+    var plotBackgroundSelect = $("ortep-select-plot-background");
+
+    if (plotBackgroundSelect && PLOT_BACKGROUNDS.indexOf(plotBackgroundSelect.value) >= 0) {
+      options.plotBackground = plotBackgroundSelect.value;
+    }
+
+    var innerLinesC = $("ortep-opt-inner-lines-c");
+
+    if (innerLinesC) {
+      options.innerLinesOnCarbon = innerLinesC.checked;
+    }
+
     ortep.displayOptions.showHydrogen = options.showHydrogen;
     ortep.displayOptions.showHeteroatomHydrogen = options.showHeteroatomHydrogen;
     ortep.displayOptions.labelCarbon = options.labelCarbon;
     ortep.displayOptions.labelHydrogen = options.labelHydrogen;
 
     updateSliderLabels(state);
+    scheduleSaveSettings(state);
   }
 
   function setProjectionScaleFromLastFit(state) {
@@ -1588,14 +2069,19 @@
     }
 
     readControlsToState(state);
+    applyColorSettings(ortep.options);
 
     var svg = CIFLord.OrtepSvg.makeSvg(ortep.fragment, {
+      fillMode: ortep.options.fillMode,
+      plotBackground: effectivePlotBackground(ortep.options),
+      ellipsoidStyle: ortep.options.ellipsoidStyle,
+      innerLinesOnCarbon: ortep.options.innerLinesOnCarbon,
       width: 1100,
       height: 800,
 
       probability: ortep.options.probability,
       ellipsoidScale: 1,
-      bondWidth: ortep.options.bondWidth,
+      bondWidthAngstrom: ortep.options.bondWidthA,
       ortepLineScale: ortep.options.ortepLineScale,
 
       fixedDrawingScale: ortep.options.fixedDrawingScale,
@@ -1619,6 +2105,7 @@
 
     if (box) {
       box.innerHTML = svg;
+      box.classList.toggle("ortep-plot-dark", effectivePlotBackground(ortep.options) === "dark");
     }
 
     var renderedSvg = box ? box.querySelector("svg") : null;
@@ -1841,13 +2328,13 @@
       setText("ortep-status", "Open this tab to generate the ORTEP view.", "hint");
     }
 
-    var useAsFigureButton = $("ortep-btn-use-as-figure");
-    var removeFigureButton = $("ortep-btn-remove-figure");
-    var copyPngButton = $("ortep-btn-copy-png");
-    var pngButton = $("ortep-btn-download-png");
-    var svgButton = $("ortep-btn-download-svg");
-    var copyXyzButton = $("ortep-btn-copy-xyz");
-    var xyzButton = $("ortep-btn-download-xyz");
+    useAsFigureButton = $("ortep-btn-use-as-figure");
+    removeFigureButton = $("ortep-btn-remove-figure");
+    copyPngButton = $("ortep-btn-copy-png");
+    pngButton = $("ortep-btn-download-png");
+    svgButton = $("ortep-btn-download-svg");
+    copyXyzButton = $("ortep-btn-copy-xyz");
+    xyzButton = $("ortep-btn-download-xyz");
     var enabled = !!ortep.liveSvg;
 
     if (useAsFigureButton) {
@@ -2300,6 +2787,345 @@
         (error && error.name ? ": " + error.name : "") +
         (error && error.message ? " — " + error.message : ".")
       );
+    }
+  }
+
+  function refreshAfterSettingsChange(state, fragmentChanged) {
+    var ortep = ensureState(state);
+
+    writeStateToControls(state);
+
+    if (fragmentChanged && ortep.model) {
+      renderFragment(state);
+      return;
+    }
+
+    if (ortep.fragment) {
+      renderSvgOnly(state);
+      renderOverrideTables(state);
+      renderSelectedOverride(state);
+    } else {
+      readControlsToState(state);
+    }
+  }
+
+  function replaceAllSettings(state, settings, message) {
+    var ortep = ensureState(state);
+    var previousAddH = ortep.options.addMissingHydrogenAtoms;
+    var merged = defaultSettings();
+
+    applySettingsToOptions(merged, settings);
+    applySettingsToOptions(ortep.options, merged);
+
+    refreshAfterSettingsChange(state, previousAddH !== ortep.options.addMissingHydrogenAtoms);
+    saveSettingsNow(state);
+    setText("ortep-settings-status", message, "hint");
+  }
+
+  function bindColorAndSettingsControls(state) {
+    var renderQueued = false;
+
+    function queueRender() {
+      if (renderQueued) {
+        return;
+      }
+
+      renderQueued = true;
+
+      window.requestAnimationFrame(function () {
+        renderQueued = false;
+
+        if (ensureState(state).fragment) {
+          renderSvgOnly(state);
+        } else {
+          scheduleSaveSettings(state);
+        }
+      });
+    }
+
+    if (darkSchemeQuery) {
+      var onThemeChange = function () {
+        var ortep = ensureState(state);
+
+        if (ortep.options.plotBackground === "auto" && ortep.fragment) {
+          renderSvgOnly(state);
+        }
+      };
+
+      if (darkSchemeQuery.addEventListener) {
+        darkSchemeQuery.addEventListener("change", onThemeChange);
+      } else if (darkSchemeQuery.addListener) {
+        darkSchemeQuery.addListener(onThemeChange);
+      }
+    }
+
+    ["ortep-select-color-scheme", "ortep-select-fill-mode", "ortep-select-ellipsoid-style", "ortep-opt-inner-lines-c", "ortep-select-plot-background"].forEach(function (id) {
+      var el = $(id);
+
+      if (!el) {
+        return;
+      }
+
+      el.addEventListener("change", function () {
+        readControlsToState(state);
+        renderColorEditor(state);
+        queueRender();
+      });
+    });
+
+    var editor = $("ortep-color-editor");
+
+    if (editor) {
+      editor.addEventListener("input", function (event) {
+        var input = event.target;
+        var el = input && input.getAttribute && input.getAttribute("data-ortep-color-el");
+
+        if (!el) {
+          return;
+        }
+
+        var ortep = ensureState(state);
+
+        ortep.options.colorOverrides[el] = String(input.value).toLowerCase();
+
+        var row = input.closest(".ortep-color-row");
+
+        if (row) {
+          row.classList.add("is-override");
+
+          var hex = row.querySelector(".ortep-color-hex");
+          var resetButton = row.querySelector(".ortep-color-reset");
+
+          if (hex) {
+            hex.textContent = ortep.options.colorOverrides[el];
+          }
+
+          if (resetButton) {
+            resetButton.hidden = false;
+          }
+        }
+
+        scheduleSaveSettings(state);
+        queueRender();
+      });
+
+      editor.addEventListener("click", function (event) {
+        var button = event.target.closest && event.target.closest("[data-ortep-color-reset]");
+
+        if (!button) {
+          return;
+        }
+
+        var ortep = ensureState(state);
+
+        delete ortep.options.colorOverrides[button.getAttribute("data-ortep-color-reset")];
+        renderColorEditor(state);
+        scheduleSaveSettings(state);
+        queueRender();
+      });
+    }
+
+    var resetColors = $("ortep-btn-reset-colors");
+
+    if (resetColors) {
+      resetColors.addEventListener("click", function () {
+        ensureState(state).options.colorOverrides = {};
+        renderColorEditor(state);
+        scheduleSaveSettings(state);
+        queueRender();
+      });
+    }
+
+    var exportButton = $("ortep-btn-export-settings");
+
+    if (exportButton) {
+      exportButton.addEventListener("click", function () {
+        readControlsToState(state);
+
+        var payload = {
+          app: "ciflordg-web",
+          type: "ortep-settings",
+          version: 1,
+          exported: new Date().toISOString(),
+          settings: collectSettings(state),
+          profiles: loadUserProfiles()
+        };
+
+        downloadBlob(
+          "ciflordg-ortep-settings.json",
+          new Blob([JSON.stringify(payload, null, 2) + "\n"], { type: "application/json" })
+        );
+        setText("ortep-settings-status", "Settings exported.", "hint");
+      });
+    }
+
+    var importButton = $("ortep-btn-import-settings");
+    var importInput = $("ortep-input-import-settings");
+
+    if (importButton && importInput) {
+      importButton.addEventListener("click", function () {
+        importInput.value = "";
+        importInput.click();
+      });
+
+      importInput.addEventListener("change", function () {
+        var file = importInput.files && importInput.files[0];
+
+        if (!file) {
+          return;
+        }
+
+        var reader = new FileReader();
+
+        reader.onload = function () {
+          try {
+            var data = JSON.parse(String(reader.result || ""));
+            var raw = data && data.settings && typeof data.settings === "object" ? data.settings : data;
+            var settings = sanitizeSettings(raw);
+            var importedProfiles = sanitizeProfiles(data && data.profiles);
+            var profileCount = Object.keys(importedProfiles).length;
+
+            if (!Object.keys(settings).length && !profileCount) {
+              setText("ortep-settings-status", "No ORTEP settings found in " + file.name + ".", "hint error");
+              return;
+            }
+
+            if (profileCount) {
+              var merged = loadUserProfiles();
+
+              Object.keys(importedProfiles).forEach(function (name) {
+                merged[name] = importedProfiles[name];
+              });
+
+              saveUserProfiles(merged);
+              fillProfileSelect("");
+            }
+
+            var message = "Imported from " + file.name + ": " +
+              (Object.keys(settings).length ? "settings" : "") +
+              (Object.keys(settings).length && profileCount ? " and " : "") +
+              (profileCount ? profileCount + " profile" + (profileCount === 1 ? "" : "s") : "") + ".";
+
+            if (Object.keys(settings).length) {
+              replaceAllSettings(state, settings, message);
+            } else {
+              setText("ortep-settings-status", message, "hint");
+            }
+          } catch (e) {
+            setText("ortep-settings-status", "Could not read " + file.name + ": " + e.message, "hint error");
+          }
+        };
+
+        reader.onerror = function () {
+          setText("ortep-settings-status", "Could not read " + file.name + ".", "hint error");
+        };
+
+        reader.readAsText(file);
+      });
+    }
+
+    var resetSettings = $("ortep-btn-reset-settings");
+
+    if (resetSettings) {
+      resetSettings.addEventListener("click", function () {
+        if (!window.confirm("Reset all ORTEP display settings and element colours to the defaults?")) {
+          return;
+        }
+
+        replaceAllSettings(state, {}, "Settings reset to defaults.");
+        fillProfileSelect("");
+      });
+    }
+
+    fillProfileSelect("");
+
+    var profileSelect = $("ortep-select-profile");
+
+    if (profileSelect) {
+      profileSelect.addEventListener("change", function () {
+        var value = profileSelect.value || "";
+        var deleteButton = $("ortep-btn-delete-profile");
+
+        if (deleteButton) {
+          deleteButton.disabled = value.indexOf("user:") !== 0;
+        }
+
+        if (value.indexOf("builtin:") === 0) {
+          var builtin = BUILTIN_PROFILES[value.slice(8)];
+
+          if (builtin) {
+            replaceAllSettings(state, builtin.settings, "Profile \u201c" + builtin.name + "\u201d applied.");
+          }
+        } else if (value.indexOf("user:") === 0) {
+          var name = value.slice(5);
+          var profile = loadUserProfiles()[name];
+
+          if (profile) {
+            replaceAllSettings(state, profile, "Profile \u201c" + name + "\u201d applied.");
+          }
+        }
+      });
+    }
+
+    var saveProfile = $("ortep-btn-save-profile");
+
+    if (saveProfile) {
+      saveProfile.addEventListener("click", function () {
+        readControlsToState(state);
+
+        var current = profileSelect && profileSelect.value.indexOf("user:") === 0
+          ? profileSelect.value.slice(5)
+          : "";
+        var name = window.prompt("Name for this style profile:", current);
+
+        if (name === null) {
+          return;
+        }
+
+        name = String(name).trim().slice(0, 60);
+
+        if (!name) {
+          setText("ortep-settings-status", "Profile not saved: the name is empty.", "hint error");
+          return;
+        }
+
+        var profiles = loadUserProfiles();
+
+        if (profiles[name] && name !== current &&
+            !window.confirm("A profile named \u201c" + name + "\u201d already exists. Overwrite it?")) {
+          return;
+        }
+
+        profiles[name] = collectSettings(state);
+        saveUserProfiles(profiles);
+        fillProfileSelect("user:" + name);
+        setText("ortep-settings-status", "Profile \u201c" + name + "\u201d saved.", "hint");
+      });
+    }
+
+    var deleteProfile = $("ortep-btn-delete-profile");
+
+    if (deleteProfile) {
+      deleteProfile.addEventListener("click", function () {
+        var value = profileSelect ? profileSelect.value : "";
+
+        if (value.indexOf("user:") !== 0) {
+          return;
+        }
+
+        var name = value.slice(5);
+
+        if (!window.confirm("Delete the profile \u201c" + name + "\u201d?")) {
+          return;
+        }
+
+        var profiles = loadUserProfiles();
+
+        delete profiles[name];
+        saveUserProfiles(profiles);
+        fillProfileSelect("");
+        setText("ortep-settings-status", "Profile \u201c" + name + "\u201d deleted.", "hint");
+      });
     }
   }
 
@@ -3015,9 +3841,10 @@
 
   CIFLord.OrtepUI = {
     init: function (state) {
-      ensureState(state);
+      applySettingsToOptions(ensureState(state).options, loadStoredSettings());
 
       bindControls(state);
+      bindColorAndSettingsControls(state);
       bindOverrideControls(state);
       bindResetButtons(state);
       bindDownloads(state);
@@ -3025,6 +3852,7 @@
       bindMouseRotation(state);
 
       renderShell(state);
+      writeStateToControls(state);
     },
 
     reset: reset,

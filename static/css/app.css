@@ -684,9 +684,34 @@ sup {
 }
 
 @media (max-width: 700px) {
+  /*
+    On phones the wrapped header is three rows high; keeping it sticky
+    hid about a quarter of the screen. It now scrolls away, and only
+    the tab bar stays pinned as one horizontally scrollable row.
+  */
   .app-header {
+    position: static;
     align-items: flex-start;
     flex-direction: column;
+  }
+
+  .tabs {
+    top: var(--sticky-gap);
+    display: flex;
+    flex-wrap: nowrap;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .tab {
+    flex: 0 0 auto;
+    white-space: nowrap;
   }
 
   .top-toolbar {

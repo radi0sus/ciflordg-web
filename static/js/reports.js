@@ -283,18 +283,6 @@
     return symbol === "'" || symbol === "''" || symbol === "'''";
   }
 
-  function formatSymmetrySymbolHtml(symbol) {
-    if (!symbol) {
-      return "";
-    }
-
-    if (isPrimeSymmetrySymbol(symbol)) {
-      return symbol;
-    }
-
-    return "<sup>" + symbol + "</sup>";
-  }
-
   function formatSymmetrySymbolText(symbol) {
     return String(symbol || "");
   }
@@ -363,25 +351,6 @@
 
   function stripHtml(html) {
     return String(html || "")
-      .replace(/<sup>(.*?)<\/sup>/g, "^$1")
-      .replace(/<sub>(.*?)<\/sub>/g, "$1")
-      .replace(/<i>(.*?)<\/i>/g, "$1")
-      .replace(/<strong>(.*?)<\/strong>/g, "$1")
-      .replace(/<b>(.*?)<\/b>/g, "$1")
-      .replace(/<[^>]+>/g, "")
-      .replace(/&ndash;/g, "–")
-      .replace(/&middot;&middot;&middot;/g, "···")
-      .replace(/&middot;/g, "·")
-      .replace(/&gt;/g, ">")
-      .replace(/&lt;/g, "<")
-      .replace(/&amp;/g, "&");
-  }
-
-  function stripMarkdown(md) {
-    return String(md || "")
-      .replace(/\*\*Figure x\.\*\*/g, "Figure x.")
-      .replace(/\*\*([^*]+)\*\*/g, "$1")
-      .replace(/\*([^*]+)\*/g, "$1")
       .replace(/<sup>(.*?)<\/sup>/g, "^$1")
       .replace(/<sub>(.*?)<\/sub>/g, "$1")
       .replace(/<i>(.*?)<\/i>/g, "$1")
@@ -707,12 +676,6 @@
       pct(decomp.envelope.fraction) + "% Envelope (φ=" + decomp.envelope.phase + "°) + " +
       pct(decomp.twist.fraction) + "% Twist (φ=" + decomp.twist.phase + "°)"
     );
-  }
-
-  function ringValue(value, digits) {
-    return typeof value === "number" && isFinite(value)
-      ? Number(value).toFixed(digits)
-      : "—";
   }
 
   function ringValueWithEsd(value, esd) {

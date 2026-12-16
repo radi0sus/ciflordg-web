@@ -36,16 +36,6 @@
     return Number(value).toFixed(decimals) + "(" + esdDigits + ")";
   }
 
-  function formatNumber(value, digits) {
-    var n = Number(value);
-
-    if (!isFinite(n)) {
-      return "—";
-    }
-
-    return n.toFixed(digits);
-  }
-
   /*
     --- state -----------------------------------------------------------
   */
@@ -1201,18 +1191,6 @@
     return "<sup>" + symbol + "</sup>";
   }
 
-  function symTextLocal(symbol) {
-    if (!symbol) {
-      return "";
-    }
-
-    if (isPrimeSymmetrySymbol(symbol)) {
-      return symbol;
-    }
-
-    return "^" + symbol;
-  }
-
   // Symmetry codes are displayed using the same convention as the rest
   // of the report (', '', ''' for the first three distinct codes
   // encountered anywhere in the CIF, roman numerals for any further
@@ -1233,11 +1211,6 @@
   function nodeDisplayHtml(state, node) {
     var symbol = findSymmetrySymbol(state, node.code);
     return escapeHtml(node.label) + symSupLocal(symbol);
-  }
-
-  function nodeDisplayText(state, node) {
-    var symbol = findSymmetrySymbol(state, node.code);
-    return node.label + symTextLocal(symbol);
   }
 
   function ringLabelHtml(state, nodes) {
