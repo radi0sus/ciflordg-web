@@ -2500,12 +2500,20 @@
   /* Stops for a sphere's radial gradient (offset 0 = light point, 1 = far rim). */
   function sphereGradientStops(base, shading, reflectance) {
     var stops = [];
-    var n = 16;
+    var n = 32;
 
     for (var i = 0; i <= n; i++) {
       var t = i / n;
-      var light = clamp01(0.85 * reflectance * Math.exp(-(t * t) / (0.233 * 0.233)));
-      var dark = clamp01(0.45 * shading * Math.pow(smoothStep(0.5, 1.0, t), 1.15));
+      /*
+        Highlight: a small spot with a long, soft tail (stretched
+        exponential) instead of a wide Gaussian. On bright, saturated colors
+        (yellow, green) the white only changes the chroma, and the shoulder
+        of a Gaussian reads as the edge of a pale disk, i.e. a ring.
+        Darkening starts right at the light point and grows smoothly (t^2),
+        so there is no flat band of pure base color either.
+      */
+      var light = clamp01(0.8 * reflectance * Math.exp(-Math.pow(t / 0.16, 1.3)));
+      var dark = clamp01(0.45 * shading * t * t);
       var color = mixHexColor(mixHexColor(base, "#ffffff", light), "#000000", dark);
 
       stops.push({ offset: t, color: color });
