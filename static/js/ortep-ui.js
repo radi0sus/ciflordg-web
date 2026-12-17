@@ -715,7 +715,8 @@
   /*
     Applied profile: remembered so the Style section can show which profile
     is active and whether the current settings differ from it. Export
-    preferences (PNG size, background) do not count as a change.
+    preferences (PNG size, background) and the automatic drawing scale do
+    not count as a change.
   */
   var APPLIED_PROFILE_KEY = "ciflordg.ortep.appliedProfile.v1";
   var appliedProfile = null;
@@ -730,9 +731,19 @@
     var out = {};
 
     Object.keys(settings || {}).sort().forEach(function (key) {
-      if (key !== "pngScale" && key !== "plotBackground") {
-        out[key] = settings[key];
+      if (key === "pngScale" || key === "plotBackground") {
+        return;
       }
+
+      /*
+        Without a fixed drawing scale, projectionScale just follows the
+        automatic fit and changes with every rotation: not a style change.
+      */
+      if (key === "projectionScale" && !(settings || {}).fixedDrawingScale) {
+        return;
+      }
+
+      out[key] = settings[key];
     });
 
     return JSON.stringify(out);
