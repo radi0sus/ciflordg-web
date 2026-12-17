@@ -4665,11 +4665,51 @@
       var paCore = clipBondEndpointToAtomWithGap(a, paCenter, pbCenter, coreGap);
       var pbCore = clipBondEndpointToAtomWithGap(b, pbCenter, paCenter, coreGap);
 
+      /*
+        Halo end at an atom.
+
+        The halo is wider than the bond core and ends with a straight cut.
+        Stopping it just outside the (curved) atom outline left two small
+        wedges at its corners where the background showed through.
+
+        - Atom in front of the bond (drawn after it, smaller z): run the
+          halo into the atom until its corners reach the outline; the
+          opaque atom covers the rest, so the halo meets the atom without
+          a gap.
+        - Atom behind the bond (drawn before it): keep the halo outside,
+          otherwise it would cut a white patch into that atom.
+      */
+      var bondZ = (paCenter.z + pbCenter.z) / 2;
+
+      function haloEndpoint(atom, center, other) {
+        if (zeroBondGap || center.z >= bondZ) {
+          return clipBondEndpointToAtomWithGap(atom, center, other, haloGap);
+        }
+
+        var edge = clipBondEndpointToAtomWithGap(atom, center, other, 0);
+        var ex = edge.x - center.x;
+        var ey = edge.y - center.y;
+        var radius = Math.sqrt(ex * ex + ey * ey);
+        var halfWidth = bondHaloWidth / 2;
+
+        if (radius < 1e-6) {
+          return edge;
+        }
+
+        var inward = halfWidth >= radius
+          ? radius * 0.9
+          : radius - Math.sqrt(radius * radius - halfWidth * halfWidth);
+
+        inward = Math.min(radius * 0.95, inward + 0.6);
+
+        return clipBondEndpointToAtomWithGap(atom, center, other, -inward);
+      }
+
       var paHalo = bondHaloWidth > 0
-        ? clipBondEndpointToAtomWithGap(a, paCenter, pbCenter, haloGap)
+        ? haloEndpoint(a, paCenter, pbCenter)
         : paCore;
       var pbHalo = bondHaloWidth > 0
-        ? clipBondEndpointToAtomWithGap(b, pbCenter, paCenter, haloGap)
+        ? haloEndpoint(b, pbCenter, paCenter)
         : pbCore;
 
       var paShadow = clipBondEndpointToAtomWithGap(a, paCenter, pbCenter, shadowGap);
