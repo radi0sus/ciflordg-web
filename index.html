@@ -551,7 +551,39 @@
                 </div>
               </div>
 
-              <details class="ortep-section" open>
+              <!-- Style: profiles and settings -->
+              <details class="ortep-section" data-section="style" open>
+                <summary>Style <span id="ortep-profile-badge" class="ortep-summary-badge" hidden></span></summary>
+
+                <div class="ortep-section-body">
+                  <div class="ortep-profile-row">
+                    <select id="ortep-select-profile" aria-label="Style profile"></select>
+                    <span id="ortep-profile-modified" class="ortep-modified-tag" hidden title="Settings differ from the applied profile">modified</span>
+                  </div>
+                  <div class="table-toolbar ortep-settings-toolbar">
+                    <button id="ortep-btn-save-profile" type="button">Save as profile…</button>
+                    <button id="ortep-btn-delete-profile" type="button" disabled>Delete</button>
+                  </div>
+
+                  <details class="ortep-subsection" data-section="style-manage">
+                    <summary>Manage settings</summary>
+                    <p class="hint ortep-settings-hint">
+                      A profile stores all style settings (atoms, bonds, lines &amp; labels, options).
+                      Current settings and your profiles are saved in this browser; export/import includes your profiles.
+                    </p>
+                    <div class="table-toolbar ortep-settings-toolbar">
+                      <button id="ortep-btn-export-settings" type="button">Export</button>
+                      <button id="ortep-btn-import-settings" type="button">Import</button>
+                      <button id="ortep-btn-reset-settings" type="button">Reset to defaults</button>
+                      <input id="ortep-input-import-settings" type="file" accept=".json,application/json" hidden>
+                    </div>
+                  </details>
+                  <p id="ortep-settings-status" class="hint"></p>
+                </div>
+              </details>
+
+              <!-- Structure -->
+              <details class="ortep-section" data-section="structure" open>
                 <summary>Structure</summary>
 
                 <div class="ortep-section-body">
@@ -560,53 +592,75 @@
                     <select id="ortep-select-component"></select>
                   </label>
 
-                  <label>
-                    Probability
-                    <select id="ortep-select-probability">
+                  <div class="ortep-seg-row">
+                    <span>Probability</span>
+                    <select id="ortep-select-probability" data-segmented>
                       <option value="30">30%</option>
                       <option value="50" selected>50%</option>
                       <option value="70">70%</option>
                       <option value="90">90%</option>
                     </select>
-                  </label>
+                  </div>
                 </div>
               </details>
 
-              <details class="ortep-section" open>
-                <summary>Display</summary>
+              <!-- Atoms -->
+              <details class="ortep-section" data-section="atoms" open>
+                <summary>Atoms</summary>
 
                 <div class="ortep-section-body">
-                  <div class="ortep-slider-control">
-                    <div class="ortep-slider-meta">
-                      <label for="ortep-input-bond-width">Bond width</label>
-                      <span id="ortep-bond-width-value" class="ortep-slider-value">0.040 Å</span>
-                    </div>
-                    <input id="ortep-input-bond-width" type="range" value="0.04" min="0.01" max="0.3" step="0.005">
+                  <div class="ortep-seg-row">
+                    <span>Model</span>
+                    <select id="ortep-select-atom-model" data-segmented>
+                      <option value="ellipsoids" selected>Ellipsoids</option>
+                      <option value="balls">Ball &amp; stick</option>
+                    </select>
                   </div>
 
-                  <div class="ortep-slider-control">
-                    <div class="ortep-slider-meta">
-                      <label for="ortep-input-ortep-line-scale" title="Ellipsoid lines, atom outlines and cartoon outlines">Line width</label>
-                      <span id="ortep-ortep-line-scale-value" class="ortep-slider-value">1.00×</span>
+                  <div class="ortep-ellipsoid-only">
+                    <label class="ortep-inline-field">
+                      <span>Ellipsoid style</span>
+                      <select id="ortep-select-ellipsoid-style">
+                        <option value="principal" selected>Principal ellipses</option>
+                        <option value="octant">Octant (classic ORTEP)</option>
+                        <option value="axes">Principal axes</option>
+                        <option value="outline">Outline only</option>
+                      </select>
+                    </label>
+
+                    <div class="ortep-checkbox-grid ortep-checkbox-grid-compact">
+                      <label class="checkbox-row ortep-checkbox-row">
+                        <input id="ortep-opt-show-backfaces" type="checkbox">
+                        Backfaces
+                      </label>
+
+                      <label class="checkbox-row ortep-checkbox-row">
+                        <input id="ortep-opt-inner-lines-c" type="checkbox">
+                        Inner lines on C
+                      </label>
+
+                      <label class="checkbox-row ortep-checkbox-row">
+                        <input id="ortep-opt-carbon-balls" type="checkbox">
+                        C and H as balls
+                      </label>
                     </div>
-                    <input id="ortep-input-ortep-line-scale" type="range" value="1" min="0.3" max="3" step="0.05">
                   </div>
 
-                  <div class="ortep-slider-control">
-                    <div class="ortep-slider-meta">
-                      <label for="ortep-input-label-font-size">Label size</label>
-                      <span id="ortep-label-font-size-value" class="ortep-slider-value">14</span>
-                    </div>
-                    <input id="ortep-input-label-font-size" type="range" value="14" min="8" max="32" step="1">
-                  </div>
-
-                  <label>
-                    Element colors
-                    <select id="ortep-select-color-scheme"></select>
+                  <label class="checkbox-row ortep-checkbox-row ortep-balls-only" hidden>
+                    <input id="ortep-opt-ball-lines" type="checkbox">
+                    Principal circles on balls (not C, H)
                   </label>
 
-                  <label>
-                    Atom fill
+                  <div class="ortep-balls-only ortep-slider-control" hidden>
+                    <div class="ortep-slider-meta">
+                      <label for="ortep-input-ball-scale">Ball size</label>
+                      <span id="ortep-ball-scale-value" class="ortep-slider-value">1.00×</span>
+                    </div>
+                    <input id="ortep-input-ball-scale" type="range" value="1" min="0.3" max="2" step="0.05">
+                  </div>
+
+                  <label class="ortep-inline-field">
+                    <span>Fill</span>
                     <select id="ortep-select-fill-mode">
                       <option value="light" selected>Light (classic ORTEP)</option>
                       <option value="solid">Solid color</option>
@@ -657,69 +711,10 @@
                     </div>
                   </div>
 
-                  <label>
-                    Line color
-                    <select id="ortep-select-line-color">
-                      <option value="element" selected>Element color</option>
-                      <option value="ink">Black (light on dark plot)</option>
-                    </select>
+                  <label class="ortep-inline-field">
+                    <span>Colors</span>
+                    <select id="ortep-select-color-scheme"></select>
                   </label>
-
-                  <label>
-                    Label color
-                    <select id="ortep-select-label-color">
-                      <option value="element" selected>Element color</option>
-                      <option value="ink">Black (light on dark plot)</option>
-                    </select>
-                  </label>
-
-                  <label>
-                    Atom model
-                    <select id="ortep-select-atom-model">
-                      <option value="ellipsoids" selected>Ellipsoids (ORTEP)</option>
-                      <option value="balls">Ball &amp; stick</option>
-                    </select>
-                  </label>
-
-                  <div class="ortep-ellipsoid-only">
-                    <label>
-                      Ellipsoid style
-                      <select id="ortep-select-ellipsoid-style">
-                        <option value="principal" selected>Principal ellipses</option>
-                        <option value="octant">Octant (classic ORTEP)</option>
-                        <option value="axes">Principal axes</option>
-                        <option value="outline">Outline only (no inner lines)</option>
-                      </select>
-                    </label>
-
-                    <label class="checkbox-row ortep-checkbox-row">
-                      <input id="ortep-opt-show-backfaces" type="checkbox">
-                      Show ORTEP backfaces
-                    </label>
-
-                    <label class="checkbox-row ortep-checkbox-row">
-                      <input id="ortep-opt-inner-lines-c" type="checkbox">
-                      Inner lines on C atoms
-                    </label>
-
-                    <label class="checkbox-row ortep-checkbox-row">
-                      <input id="ortep-opt-carbon-balls" type="checkbox">
-                      Draw C and H as balls
-                    </label>
-                  </div>
-
-                  <label class="checkbox-row ortep-checkbox-row ortep-balls-only" hidden>
-                    <input id="ortep-opt-ball-lines" type="checkbox">
-                    Principal circles on balls (not C, H)
-                  </label>
-
-                  <div class="ortep-balls-only ortep-slider-control" hidden>
-                    <div class="ortep-slider-meta">
-                      <label for="ortep-input-ball-scale">Ball size</label>
-                      <span id="ortep-ball-scale-value" class="ortep-slider-value">1.00×</span>
-                    </div>
-                    <input id="ortep-input-ball-scale" type="range" value="1" min="0.3" max="2" step="0.05">
-                  </div>
 
                   <details class="ortep-color-editor-wrap">
                     <summary id="ortep-color-editor-summary">Edit element colors</summary>
@@ -728,82 +723,97 @@
                       <button id="ortep-btn-reset-colors" type="button">Reset element overrides</button>
                     </div>
                   </details>
+                </div>
+              </details>
+
+              <!-- Bonds -->
+              <details class="ortep-section" data-section="bonds" open>
+                <summary>Bonds</summary>
+
+                <div class="ortep-section-body">
+                  <div class="ortep-slider-control">
+                    <div class="ortep-slider-meta">
+                      <label for="ortep-input-bond-width">Width</label>
+                      <span id="ortep-bond-width-value" class="ortep-slider-value">0.040 Å</span>
+                    </div>
+                    <input id="ortep-input-bond-width" type="range" value="0.04" min="0.01" max="0.3" step="0.005">
+                  </div>
 
                   <label class="checkbox-row ortep-checkbox-row">
                     <input id="ortep-opt-two-colored-bonds" type="checkbox" checked>
                     Two-colored bonds
                   </label>
 
-                  <div class="ortep-bond-color-row">
+                  <div class="ortep-bond-color-row" id="ortep-one-color-row">
                     <span>One-color bonds</span>
                     <input id="ortep-input-bond-color" type="color" value="#111111" aria-label="Color of one-color bonds">
                     <button id="ortep-btn-bond-color-auto" type="button" class="ortep-color-reset" title="Back to automatic (black on white, light on dark)">Auto</button>
                   </div>
 
-                  <label>
-                    Metal–ligand bonds
-                    <select id="ortep-select-metal-bonds">
-                      <option value="same" selected>Like other bonds</option>
+                  <div class="ortep-bond-color-row ortep-metal-row">
+                    <span>Metal–ligand</span>
+                    <select id="ortep-select-metal-bonds" aria-label="Metal–ligand bonds">
+                      <option value="same" selected>Like others</option>
                       <option value="color">Own color</option>
                       <option value="dashed">Own color, dashed</option>
                     </select>
-                  </label>
-
-                  <div class="ortep-bond-color-row" id="ortep-metal-bond-color-row" hidden>
-                    <span>Metal–ligand bond color</span>
-                    <input id="ortep-input-metal-bond-color" type="color" value="#000000" aria-label="Color of metal–ligand bonds">
+                    <span id="ortep-metal-bond-color-row" hidden>
+                      <input id="ortep-input-metal-bond-color" type="color" value="#000000" aria-label="Color of metal–ligand bonds">
+                    </span>
                   </div>
 
-                  <label class="checkbox-row ortep-checkbox-row">
-                    <input id="ortep-opt-fixed-drawing-scale" type="checkbox">
-                    Fixed drawing scale
-                  </label>
+                  <div class="ortep-checkbox-grid ortep-checkbox-grid-compact">
+                    <label class="checkbox-row ortep-checkbox-row">
+                      <input id="ortep-opt-bond-shadows" type="checkbox" checked>
+                      Shadows
+                    </label>
 
-                  <div class="ortep-slider-control">
-                    <div class="ortep-slider-meta">
-                      <label for="ortep-input-projection-scale">Drawing scale</label>
-                      <span id="ortep-projection-scale-value" class="ortep-slider-value">80 px/Å</span>
-                    </div>
-                    <input id="ortep-input-projection-scale" type="range" value="80" min="10" max="500" step="5" disabled>
+                    <label class="checkbox-row ortep-checkbox-row" title="White gap where a front bond crosses a rear one">
+                      <input id="ortep-opt-zero-bond-gap" type="checkbox" checked>
+                      Halos
+                    </label>
                   </div>
                 </div>
               </details>
 
-              <details class="ortep-section">
-                <summary>Expansion</summary>
+              <!-- Lines & labels -->
+              <details class="ortep-section" data-section="lines-labels" open>
+                <summary>Lines &amp; labels</summary>
 
                 <div class="ortep-section-body">
                   <div class="ortep-slider-control">
                     <div class="ortep-slider-meta">
-                      <label for="ortep-input-max-atoms">Max atoms</label>
-                      <span id="ortep-max-atoms-value" class="ortep-slider-value">250</span>
+                      <label for="ortep-input-ortep-line-scale" title="Ellipsoid lines, atom outlines and cartoon outlines">Line width</label>
+                      <span id="ortep-ortep-line-scale-value" class="ortep-slider-value">1.00×</span>
                     </div>
-                    <input id="ortep-input-max-atoms" type="range" value="250" min="10" max="2000" step="10">
+                    <input id="ortep-input-ortep-line-scale" type="range" value="1" min="0.3" max="3" step="0.05">
+                  </div>
+
+                  <div class="ortep-seg-row">
+                    <span>Line color</span>
+                    <select id="ortep-select-line-color" data-segmented>
+                      <option value="element" selected>Element</option>
+                      <option value="ink" title="Black on white, light grey on a dark plot">Black</option>
+                    </select>
                   </div>
 
                   <div class="ortep-slider-control">
                     <div class="ortep-slider-meta">
-                      <label for="ortep-input-max-radius">Max radius / Å</label>
-                      <span id="ortep-max-radius-value" class="ortep-slider-value">20 Å</span>
+                      <label for="ortep-input-label-font-size">Label size</label>
+                      <span id="ortep-label-font-size-value" class="ortep-slider-value">0.16 Å</span>
                     </div>
-                    <input id="ortep-input-max-radius" type="range" value="20" min="2" max="100" step="1">
+                    <input id="ortep-input-label-font-size" type="range" value="0.16" min="0.05" max="0.6" step="0.01">
                   </div>
 
-                  <div class="ortep-slider-control">
-                    <div class="ortep-slider-meta">
-                      <label for="ortep-input-max-depth">Max expansion depth</label>
-                      <span id="ortep-max-depth-value" class="ortep-slider-value">17</span>
-                    </div>
-                    <input id="ortep-input-max-depth" type="range" value="17" min="1" max="50" step="1">
+                  <div class="ortep-seg-row">
+                    <span>Label color</span>
+                    <select id="ortep-select-label-color" data-segmented>
+                      <option value="element" selected>Element</option>
+                      <option value="ink" title="Black on white, light grey on a dark plot">Black</option>
+                    </select>
                   </div>
-                </div>
-              </details>
 
-              <details class="ortep-section" open>
-                <summary>Options</summary>
-
-                <div class="ortep-section-body">
-                  <div class="ortep-checkbox-grid">
+                  <div class="ortep-checkbox-grid ortep-checkbox-grid-compact">
                     <label class="checkbox-row ortep-checkbox-row">
                       <input id="ortep-opt-show-labels" type="checkbox" checked>
                       Show labels
@@ -811,24 +821,23 @@
 
                     <label class="checkbox-row ortep-checkbox-row">
                       <input id="ortep-opt-label-c" type="checkbox">
-                      Label C atoms
+                      Label C
                     </label>
 
                     <label class="checkbox-row ortep-checkbox-row">
                       <input id="ortep-opt-label-h" type="checkbox">
-                      Label H atoms
+                      Label H
                     </label>
+                  </div>
+                </div>
+              </details>
 
-                    <label class="checkbox-row ortep-checkbox-row">
-                      <input id="ortep-opt-bond-shadows" type="checkbox" checked>
-                      Bond shadows
-                    </label>
+              <!-- Options: hydrogen atoms, expansion, drawing scale -->
+              <details class="ortep-section" data-section="options">
+                <summary>Options</summary>
 
-                    <label class="checkbox-row ortep-checkbox-row">
-                      <input id="ortep-opt-zero-bond-gap" type="checkbox" checked>
-                      Bond halos
-                    </label>
-
+                <div class="ortep-section-body">
+                  <div class="ortep-checkbox-grid">
                     <label class="checkbox-row ortep-checkbox-row">
                       <input id="ortep-opt-show-h" type="checkbox">
                       Show all H atoms
@@ -844,71 +853,96 @@
                       Add coordinate H atoms missing from CIF bonds
                     </label>
                   </div>
+
+                  <details class="ortep-subsection" data-section="options-scale">
+                    <summary>Drawing scale</summary>
+
+                    <label class="checkbox-row ortep-checkbox-row">
+                      <input id="ortep-opt-fixed-drawing-scale" type="checkbox">
+                      Fixed drawing scale
+                    </label>
+
+                    <div class="ortep-slider-control" id="ortep-projection-scale-row">
+                      <div class="ortep-slider-meta">
+                        <label for="ortep-input-projection-scale">Scale</label>
+                        <span id="ortep-projection-scale-value" class="ortep-slider-value">80 px/Å</span>
+                      </div>
+                      <input id="ortep-input-projection-scale" type="range" value="80" min="10" max="500" step="5" disabled>
+                    </div>
+                  </details>
+
+                  <details class="ortep-subsection" data-section="options-expansion">
+                    <summary>Expansion</summary>
+
+                    <div class="ortep-slider-control">
+                      <div class="ortep-slider-meta">
+                        <label for="ortep-input-max-atoms">Max atoms</label>
+                        <span id="ortep-max-atoms-value" class="ortep-slider-value">250</span>
+                      </div>
+                      <input id="ortep-input-max-atoms" type="range" value="250" min="10" max="2000" step="10">
+                    </div>
+
+                    <div class="ortep-slider-control">
+                      <div class="ortep-slider-meta">
+                        <label for="ortep-input-max-radius">Max radius</label>
+                        <span id="ortep-max-radius-value" class="ortep-slider-value">20 Å</span>
+                      </div>
+                      <input id="ortep-input-max-radius" type="range" value="20" min="2" max="100" step="1">
+                    </div>
+
+                    <div class="ortep-slider-control">
+                      <div class="ortep-slider-meta">
+                        <label for="ortep-input-max-depth">Max depth</label>
+                        <span id="ortep-max-depth-value" class="ortep-slider-value">17</span>
+                      </div>
+                      <input id="ortep-input-max-depth" type="range" value="17" min="1" max="50" step="1">
+                    </div>
+                  </details>
                 </div>
               </details>
 
-              <details class="ortep-section" open>
-                <summary>Style profiles &amp; settings</summary>
+              <!-- Export -->
+              <details class="ortep-section" data-section="export" open>
+                <summary>Export</summary>
 
                 <div class="ortep-section-body">
-                  <label>
-                    Style profile
-                    <select id="ortep-select-profile"></select>
-                  </label>
-                  <div class="table-toolbar ortep-settings-toolbar">
-                    <button id="ortep-btn-save-profile" type="button">Save as profile…</button>
-                    <button id="ortep-btn-delete-profile" type="button" disabled>Delete profile</button>
+                  <div class="ortep-seg-row">
+                    <span>Background</span>
+                    <select id="ortep-select-plot-background" data-segmented title="Background of the plot and of the exported SVG/PNG">
+                      <option value="auto" selected title="Follows the app theme">Auto</option>
+                      <option value="white">White</option>
+                      <option value="dark">Dark</option>
+                    </select>
                   </div>
-                  <p class="hint ortep-settings-hint">
-                    A profile stores Probability, Display and Options (atom model, colors, radii, fill, ellipsoid style).
-                    The current settings and your profiles are saved automatically in this browser;
-                    export/import includes your profiles.
-                  </p>
-                  <div class="table-toolbar ortep-settings-toolbar">
-                    <button id="ortep-btn-export-settings" type="button">Export settings</button>
-                    <button id="ortep-btn-import-settings" type="button">Import settings</button>
-                    <button id="ortep-btn-reset-settings" type="button">Reset to defaults</button>
-                    <input id="ortep-input-import-settings" type="file" accept=".json,application/json" hidden>
+
+                  <div class="ortep-seg-row">
+                    <span>PNG size</span>
+                    <select id="ortep-select-png-scale" data-segmented>
+                      <option value="1">1×</option>
+                      <option value="2">2×</option>
+                      <option value="3" selected>3×</option>
+                      <option value="4">4×</option>
+                    </select>
                   </div>
-                  <p id="ortep-settings-status" class="hint"></p>
+
+                  <div class="table-toolbar ortep-download-toolbar">
+                    <div class="ortep-download-pair">
+                      <button id="ortep-btn-copy-png" type="button" disabled>Copy PNG</button>
+                      <button id="ortep-btn-download-png" type="button" disabled>Download PNG</button>
+                    </div>
+                    <button id="ortep-btn-download-svg" type="button" disabled>Download SVG</button>
+                    <div class="ortep-download-pair">
+                      <button id="ortep-btn-copy-xyz" type="button" disabled>Copy XYZ</button>
+                      <button id="ortep-btn-download-xyz" type="button" disabled>Download XYZ</button>
+                    </div>
+                  </div>
+
+                  <div class="table-toolbar ortep-figure-toolbar">
+                    <button id="ortep-btn-use-as-figure" type="button" disabled>Use as Figure in Preview</button>
+                    <button id="ortep-btn-remove-figure" type="button" disabled>Remove Figure</button>
+                  </div>
                 </div>
               </details>
-
-              <div class="table-toolbar ortep-figure-toolbar">
-                <button id="ortep-btn-use-as-figure" type="button" disabled>Use as Figure in Preview</button>
-                <button id="ortep-btn-remove-figure" type="button" disabled>Remove Figure from Preview</button>
-              </div>
-
-              <label class="ortep-png-scale-row">
-                <span>Background</span>
-                <select id="ortep-select-plot-background" title="Background of the plot and of the exported SVG/PNG">
-                  <option value="auto" selected>Auto (app theme)</option>
-                  <option value="white">White</option>
-                  <option value="dark">Dark</option>
-                </select>
-              </label>
-
-              <label class="ortep-png-scale-row">
-                <span>PNG resolution</span>
-                <select id="ortep-select-png-scale">
-                  <option value="1">1×</option>
-                  <option value="2">2×</option>
-                  <option value="3" selected>3×</option>
-                  <option value="4">4×</option>
-                </select>
-              </label>
-
-              <div class="table-toolbar ortep-download-toolbar">
-                <div class="ortep-download-pair">
-                  <button id="ortep-btn-copy-png" type="button" disabled>Copy PNG</button>
-                  <button id="ortep-btn-download-png" type="button" disabled>Download PNG</button>
-                </div>
-                <button id="ortep-btn-download-svg" type="button" disabled>Download SVG</button>
-                <div class="ortep-download-pair">
-                  <button id="ortep-btn-copy-xyz" type="button" disabled>Copy XYZ</button>
-                  <button id="ortep-btn-download-xyz" type="button" disabled>Download XYZ</button>
-                </div>
-              </div>
             </section>
 
             <section class="panel ortep-override-panel">

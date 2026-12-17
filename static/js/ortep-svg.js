@@ -3294,7 +3294,18 @@
       Labels are controlled independently by labelFontSize.
       Bond width and ORTEP line scale should not change label size.
     */
-    labelFontSize = Math.max(6, labelFontSize);
+    /*
+      Label size in Å (options.labelSizeAngstrom), like bonds and balls:
+      labels keep their size relative to the molecule. A 6 px floor keeps
+      them readable on very large structures.
+    */
+    var labelSizeAngstrom = Number(options.labelSizeAngstrom);
+
+    if (isFinite(labelSizeAngstrom) && labelSizeAngstrom > 0) {
+      labelFontSize = labelSizeAngstrom * scale;
+    }
+
+    labelFontSize = Math.round(Math.max(6, labelFontSize) * 10) / 10;
 
     var labelSizeScale = labelFontSize / 14;
 

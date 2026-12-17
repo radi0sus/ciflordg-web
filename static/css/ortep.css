@@ -628,3 +628,225 @@
 .ortep-png-scale-row select {
   flex: 1 1 auto;
 }
+
+/* -------------------------------------------------
+   Sidebar layout (themed sections)
+   ------------------------------------------------- */
+
+/* Single-line sliders: label | slider | value */
+.ortep-section-body .ortep-slider-control {
+  display: grid;
+  grid-template-columns: 5.6rem minmax(0, 1fr) 3.9rem;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+}
+
+.ortep-section-body .ortep-slider-control > .ortep-slider-meta {
+  display: contents;
+}
+
+.ortep-section-body .ortep-slider-control > .ortep-slider-meta > label {
+  grid-column: 1;
+  grid-row: 1;
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ortep-section-body .ortep-slider-control > input[type="range"] {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.ortep-section-body .ortep-slider-control > .ortep-slider-meta > .ortep-slider-value {
+  grid-column: 3;
+  grid-row: 1;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ortep-section-body .ortep-slider-control[hidden],
+.ortep-section-body .ortep-balls-only[hidden],
+.ortep-section-body .ortep-ellipsoid-only[hidden] {
+  display: none;
+}
+
+/* Inline rows: label left, control right */
+.ortep-seg-row,
+.ortep-section-body label.ortep-inline-field {
+  display: grid;
+  grid-template-columns: 5.6rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.4rem 0;
+}
+
+.ortep-seg-row > span,
+.ortep-inline-field > span {
+  color: var(--muted);
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+
+.ortep-section-body label.ortep-inline-field select {
+  margin-top: 0;
+}
+
+/* Segmented control generated from <select data-segmented> */
+.ortep-seg-row > select[data-segmented] {
+  display: none;
+}
+
+.ortep-seg {
+  display: flex;
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--input-bg);
+}
+
+.ortep-seg button {
+  flex: 1 1 0;
+  min-width: 0;
+  margin: 0;
+  padding: 0.26rem 0.3rem;
+  border: 0;
+  border-left: 1px solid var(--border);
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ortep-seg button:first-child {
+  border-left: 0;
+}
+
+.ortep-seg button:hover {
+  background: var(--accent-soft);
+}
+
+.ortep-seg button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.ortep-seg button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+/* Two-column checkbox grid */
+.ortep-checkbox-grid-compact {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem 0.6rem;
+  margin: 0.35rem 0;
+}
+
+/* Nested collapsible blocks inside a section */
+.ortep-subsection {
+  margin: 0.5rem 0 0.2rem;
+  border-top: 1px dashed var(--border);
+  padding-top: 0.35rem;
+}
+
+.ortep-subsection > summary {
+  cursor: pointer;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  user-select: none;
+}
+
+.ortep-subsection > summary:hover {
+  color: var(--text);
+}
+
+/* Metal–ligand row: label | select | color */
+.ortep-metal-row select {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.22rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.82rem;
+}
+
+.ortep-metal-row > span:first-child {
+  flex: 0 0 5.6rem;
+}
+
+.ortep-metal-row #ortep-metal-bond-color-row {
+  display: inline-flex;
+}
+
+.ortep-metal-row #ortep-metal-bond-color-row[hidden] {
+  display: none;
+}
+
+/* Style section: profile row, modified tag, badge in the summary */
+.ortep-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.ortep-section-body .ortep-profile-row select {
+  flex: 1 1 auto;
+  margin-top: 0;
+}
+
+.ortep-modified-tag {
+  flex: 0 0 auto;
+  padding: 0.05rem 0.4rem;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.ortep-modified-tag[hidden],
+.ortep-summary-badge[hidden] {
+  display: none;
+}
+
+.ortep-summary-badge {
+  margin-left: 0.4rem;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 500;
+}
+
+@media (prefers-color-scheme: dark) {
+  .ortep-modified-tag {
+    background: #78350f;
+    color: #fde68a;
+  }
+}
+
+.ortep-section-body .ortep-light-controls {
+  margin: 0.2rem 0 0.4rem;
+}
+
+.ortep-light-sliders .ortep-slider-control {
+  grid-template-columns: 5.4rem minmax(0, 1fr) 2.8rem;
+  gap: 0.4rem;
+}
+
+/* .ortep-checkbox-row forces display:grid !important; honour [hidden]. */
+.ortep-checkbox-row[hidden] {
+  display: none !important;
+}

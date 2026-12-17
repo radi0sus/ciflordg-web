@@ -107,8 +107,8 @@
       ortep.options.projectionScale = 80;
     }
 
-    if (typeof ortep.options.labelFontSize !== "number") {
-      ortep.options.labelFontSize = 14;
+    if (typeof ortep.options.labelSizeA !== "number") {
+      ortep.options.labelSizeA = 0.16;
     }
 
     if (typeof ortep.options.maxAtoms !== "number") {
@@ -309,7 +309,7 @@
         twoColoredBonds: false,
         bondWidthA: 0.09,
         bondShadows: false,
-        labelFontSize: 20,
+        labelSizeA: 0.22,
         showHydrogen: false,
         showHeteroatomHydrogen: false
       }
@@ -375,7 +375,7 @@
 
     bondWidthA: { type: "number", min: 0.01, max: 0.3, fallback: 0.04 },
     ortepLineScale: { type: "number", min: 0.3, max: 3, fallback: 1 },
-    labelFontSize: { type: "number", min: 8, max: 32, fallback: 14 },
+    labelSizeA: { type: "number", min: 0.05, max: 0.6, fallback: 0.16 },
     fixedDrawingScale: { type: "boolean", fallback: false },
     projectionScale: { type: "number", min: 10, max: 500, fallback: 80 },
 
@@ -509,6 +509,14 @@
       raw = Object.assign({}, raw, { bondWidthA: Number(raw.bondWidth) / 90 });
     }
 
+    /*
+      Migration: the label size used to be a font size in px at the
+      reference scale of 90 px/Å. It is now a size in Å (labelSizeA).
+    */
+    if (raw.labelSizeA === undefined && isFinite(Number(raw.labelFontSize))) {
+      raw = Object.assign({}, raw, { labelSizeA: Math.round(Number(raw.labelFontSize) / 90 * 100) / 100 });
+    }
+
     /* Migration: the light used to be an angle on the rim (lightAngle, degrees). */
     if (raw.lightX === undefined && isFinite(Number(raw.lightAngle))) {
       var oldAngle = Number(raw.lightAngle) * Math.PI / 180;
@@ -583,6 +591,189 @@
     }
   }
 
+  /* -------------------------------------------------
+     Sidebar helpers: segmented controls, remembered sections,
+     applied-profile indicator
+     ------------------------------------------------- */
+
+  /*
+    Segmented controls are generated from <select data-segmented>. The select
+    stays the source of truth (all existing code reads and writes it); the
+    buttons only mirror it and set it on click.
+    */
+  function buildSegmentedControls() {
+    Array.prototype.forEach.call(document.querySelectorAll("select[data-segmented]"), function (select) {
+      if (select._segmented) {
+        return;
+      }
+
+      var group = document.createElement("div");
+
+      group.className = "ortep-seg";
+      group.setAttribute("role", "group");
+
+      var label = select.getAttribute("aria-label") ||
+        (select.parentElement && select.parentElement.querySelector("span") || {}).textContent || "";
+
+      if (label) {
+        group.setAttribute("aria-label", label);
+      }
+
+      Array.prototype.forEach.call(select.options, function (option) {
+        var button = document.createElement("button");
+
+        button.type = "button";
+        button.dataset.value = option.value;
+        button.textContent = option.dataset.short || option.textContent;
+
+        button.addEventListener("click", function () {
+          if (select.value === option.value) {
+            return;
+          }
+
+          select.value = option.value;
+          select.dispatchEvent(new Event("change", { bubbles: true }));
+          syncSegmentedControls();
+        });
+
+        group.appendChild(button);
+      });
+
+      select.insertAdjacentElement("afterend", group);
+      select._segmented = group;
+      select.addEventListener("change", syncSegmentedControls);
+    });
+
+    syncSegmentedControls();
+  }
+
+  function syncSegmentedControls() {
+    Array.prototype.forEach.call(document.querySelectorAll("select[data-segmented]"), function (select) {
+      var group = select._segmented;
+
+      if (!group) {
+        return;
+      }
+
+      Array.prototype.forEach.call(group.querySelectorAll("button"), function (button, i) {
+        var option = select.options[i];
+
+        button.setAttribute("aria-pressed", String(button.dataset.value === select.value));
+        button.title = option ? (option.title || "") : "";
+        button.disabled = select.disabled;
+      });
+    });
+  }
+
+  /* Open/closed state of the ORTEP sidebar sections, kept per browser. */
+  var SECTIONS_STORAGE_KEY = "ciflordg.ortep.sections.v1";
+
+  function sectionKey(details) {
+    if (details.dataset.section) {
+      return details.dataset.section;
+    }
+
+    var summary = details.querySelector("summary");
+
+    return summary ? "s:" + summary.textContent.trim().toLowerCase() : "";
+  }
+
+  function bindRememberedSections() {
+    var stored = {};
+
+    try {
+      stored = JSON.parse(window.localStorage.getItem(SECTIONS_STORAGE_KEY) || "{}") || {};
+    } catch (e) {
+      stored = {};
+    }
+
+    var all = document.querySelectorAll("#tab-ortep details.ortep-section, #tab-ortep details.ortep-subsection");
+
+    Array.prototype.forEach.call(all, function (details) {
+      var key = sectionKey(details);
+
+      if (key && Object.prototype.hasOwnProperty.call(stored, key)) {
+        details.open = !!stored[key];
+      }
+
+      details.addEventListener("toggle", function () {
+        if (!key) {
+          return;
+        }
+
+        stored[key] = details.open;
+
+        try {
+          window.localStorage.setItem(SECTIONS_STORAGE_KEY, JSON.stringify(stored));
+        } catch (e) {
+          /* storage unavailable */
+        }
+      });
+    });
+  }
+
+  /*
+    Applied profile: remembered so the Style section can show which profile
+    is active and whether the current settings differ from it. Export
+    preferences (PNG size, background) do not count as a change.
+  */
+  var APPLIED_PROFILE_KEY = "ciflordg.ortep.appliedProfile.v1";
+  var appliedProfile = null;
+
+  try {
+    appliedProfile = JSON.parse(window.localStorage.getItem(APPLIED_PROFILE_KEY) || "null");
+  } catch (e) {
+    appliedProfile = null;
+  }
+
+  function comparableSettings(settings) {
+    var out = {};
+
+    Object.keys(settings || {}).sort().forEach(function (key) {
+      if (key !== "pngScale" && key !== "plotBackground") {
+        out[key] = settings[key];
+      }
+    });
+
+    return JSON.stringify(out);
+  }
+
+  function setAppliedProfile(state, value, name) {
+    appliedProfile = value
+      ? { value: value, name: name, snapshot: comparableSettings(collectSettings(state)) }
+      : null;
+
+    try {
+      if (appliedProfile) {
+        window.localStorage.setItem(APPLIED_PROFILE_KEY, JSON.stringify(appliedProfile));
+      } else {
+        window.localStorage.removeItem(APPLIED_PROFILE_KEY);
+      }
+    } catch (e) {
+      /* storage unavailable */
+    }
+
+    updateProfileIndicator(state);
+  }
+
+  function updateProfileIndicator(state) {
+    var badge = $("ortep-profile-badge");
+    var tag = $("ortep-profile-modified");
+    var modified = !!appliedProfile &&
+      comparableSettings(collectSettings(state)) !== appliedProfile.snapshot;
+
+    if (badge) {
+      badge.hidden = !appliedProfile;
+      badge.textContent = appliedProfile
+        ? "· " + appliedProfile.name + (modified ? " (modified)" : "")
+        : "";
+    }
+
+    if (tag) {
+      tag.hidden = !modified;
+    }
+  }
+
   function saveSettingsNow(state) {
     try {
       window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(collectSettings(state)));
@@ -595,6 +786,7 @@
     clearTimeout(saveSettingsTimer);
     saveSettingsTimer = setTimeout(function () {
       saveSettingsNow(state);
+      updateProfileIndicator(state);
     }, 250);
   }
 
@@ -887,7 +1079,7 @@
       bondRow.classList.toggle("is-auto", !options.bondColorCustom);
 
       /* The one-color setting only applies when two-colored bonds are off. */
-      bondRow.classList.toggle("is-disabled", options.twoColoredBonds !== false);
+      bondRow.hidden = options.twoColoredBonds !== false;
       bondRow.title = options.twoColoredBonds !== false
         ? "Applies when two-colored bonds are off"
         : "";
@@ -915,8 +1107,8 @@
     Array.prototype.forEach.call(select.options, function (option) {
       var k = Number(option.value);
 
-      option.textContent = k + "× (" +
-        Math.round(size.width * k) + " × " + Math.round(size.height * k) + " px)";
+      option.textContent = k + "×";
+      option.title = Math.round(size.width * k) + " × " + Math.round(size.height * k) + " px";
     });
   }
 
@@ -1090,7 +1282,7 @@
         ortepLineScale: 1,
         fixedDrawingScale: false,
         projectionScale: 80,
-        labelFontSize: 14,
+        labelSizeA: 0.16,
 
         maxAtoms: 250,
         maxRadius: 20,
@@ -1458,7 +1650,7 @@
     }
 
     if (labelFontSizeValue) {
-      labelFontSizeValue.textContent = String(parseInt(ortep.options.labelFontSize, 10));
+      labelFontSizeValue.textContent = Number(ortep.options.labelSizeA).toFixed(2) + " Å";
     }
 
     if (maxAtomsValue) {
@@ -1498,7 +1690,7 @@
     setValue("ortep-input-bond-width", options.bondWidthA);
     setValue("ortep-input-ortep-line-scale", options.ortepLineScale);
     setValue("ortep-input-projection-scale", options.projectionScale);
-    setValue("ortep-input-label-font-size", options.labelFontSize);
+    setValue("ortep-input-label-font-size", options.labelSizeA);
     setValue("ortep-input-max-atoms", options.maxAtoms);
     setValue("ortep-input-max-radius", options.maxRadius);
     setValue("ortep-input-max-depth", options.maxDepth);
@@ -1545,7 +1737,14 @@
       projectionScale.disabled = !options.fixedDrawingScale;
     }
 
+    var projectionScaleRow = $("ortep-projection-scale-row");
+
+    if (projectionScaleRow) {
+      projectionScaleRow.hidden = !options.fixedDrawingScale;
+    }
+
     updateSliderLabels(state);
+    syncSegmentedControls();
   }
 
   function readControlsToState(state) {
@@ -1566,7 +1765,7 @@
       ? $("ortep-opt-fixed-drawing-scale").checked
       : false;
     options.projectionScale = numericControlValue("ortep-input-projection-scale", 80);
-    options.labelFontSize = numericControlValue("ortep-input-label-font-size", 14);
+    options.labelSizeA = numericControlValue("ortep-input-label-font-size", 0.16);
 
     options.maxAtoms = parseInt(numericControlValue("ortep-input-max-atoms", 250), 10);
     options.maxRadius = numericControlValue("ortep-input-max-radius", 20);
@@ -2629,7 +2828,7 @@
       fixedDrawingScale: ortep.options.fixedDrawingScale,
       projectionScale: ortep.options.projectionScale,
 
-      labelFontSize: ortep.options.labelFontSize,
+      labelSizeAngstrom: ortep.options.labelSizeA,
       showLabels: ortep.options.showLabels,
       showBackfaces: ortep.options.showBackfaces,
       twoColoredBonds: ortep.options.twoColoredBonds,
@@ -3677,6 +3876,8 @@
 
             if (Object.keys(settings).length) {
               replaceAllSettings(state, settings, message);
+              setAppliedProfile(state, null);
+              fillProfileSelect("");
             } else {
               setText("ortep-settings-status", message, "hint");
             }
@@ -3703,10 +3904,11 @@
 
         replaceAllSettings(state, {}, "Settings reset to defaults.");
         fillProfileSelect("");
+        setAppliedProfile(state, null);
       });
     }
 
-    fillProfileSelect("");
+    fillProfileSelect(appliedProfile ? appliedProfile.value : "");
 
     var profileSelect = $("ortep-select-profile");
 
@@ -3724,6 +3926,7 @@
 
           if (builtin) {
             replaceAllSettings(state, builtin.settings, "Profile \u201c" + builtin.name + "\u201d applied.");
+            setAppliedProfile(state, value, builtin.name);
           }
         } else if (value.indexOf("user:") === 0) {
           var name = value.slice(5);
@@ -3731,6 +3934,7 @@
 
           if (profile) {
             replaceAllSettings(state, profile, "Profile \u201c" + name + "\u201d applied.");
+            setAppliedProfile(state, value, name);
           }
         }
       });
@@ -3768,6 +3972,7 @@
         profiles[name] = collectSettings(state);
         saveUserProfiles(profiles);
         fillProfileSelect("user:" + name);
+        setAppliedProfile(state, "user:" + name, name);
         setText("ortep-settings-status", "Profile \u201c" + name + "\u201d saved.", "hint");
       });
     }
@@ -3793,6 +3998,11 @@
         delete profiles[name];
         saveUserProfiles(profiles);
         fillProfileSelect("");
+
+        if (appliedProfile && appliedProfile.value === "user:" + name) {
+          setAppliedProfile(state, null);
+        }
+
         setText("ortep-settings-status", "Profile \u201c" + name + "\u201d deleted.", "hint");
       });
     }
@@ -4520,8 +4730,12 @@
       bindSvgSelection(state);
       bindMouseRotation(state);
 
+      buildSegmentedControls();
+      bindRememberedSections();
+
       renderShell(state);
       writeStateToControls(state);
+      updateProfileIndicator(state);
     },
 
     reset: reset,

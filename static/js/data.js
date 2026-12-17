@@ -81,11 +81,11 @@
           componentId: "",
           probability: 50,
 
-          bondWidth: 3.4,
+          bondWidthA: 0.04,
           ortepLineScale: 1,
           fixedDrawingScale: false,
           projectionScale: 80,
-          labelFontSize: 14,
+          labelSizeA: 0.16,
 
           maxAtoms: 250,
           maxRadius: 20,
