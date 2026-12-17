@@ -414,11 +414,11 @@
   }
 
   /* -------------------------------------------------
-     Element colour schemes (ORTEP)
+     Element color schemes (ORTEP)
 
      The ciflordg scheme is the original look above. The other schemes
-     (taken from XtalContacts) give one colour per element; stroke, fill
-     and label colours are derived from it. Per-element overrides are
+     (taken from XtalContacts) give one color per element; stroke, fill
+     and label colors are derived from it. Per-element overrides are
      applied on top of any scheme.
      ------------------------------------------------- */
 
@@ -444,6 +444,33 @@
     B: "#b0b0b0", Si: "#9a9a9a", Se: "#8a8a8a"
   };
 
+  /*
+    fm-presentation, taken from a Diamond 3 document (picture 2 of
+    rg9_25.diamdoc, see project doc claude/diamond-diamdoc-format.md):
+    pure colors, metals red, halogens light green (F #ccffcc), N green,
+    O blue, C grey, H white. Ball radii: metals 0.39 Å, halogens 0.24 Å,
+    H 0.135 Å, all other elements 0.20 Å. S and P are not in the source
+    document; they get pure yellow / orange in the same style.
+  */
+  var FM_PRESENTATION_COLORS = {
+    H: "#ffffff", C: "#808080", N: "#00ff00", O: "#0000ff", S: "#ffff00", P: "#ff8000"
+  };
+
+  /*
+    sd-standard, taken from a Diamond 3 document (nm109_26_sq.diamdoc),
+    drawn as ball & stick: C and H plain balls, all other atoms balls
+    with principal circles (Diamond style 2):
+    metals red, N blue, O green, S yellow, halogens #ccffcc, C black,
+    H white. Radii: metals 0.375, S 0.27, halogens 0.24, H 0.135, others 0.20 Å.
+  */
+  var SD_STANDARD_COLORS = {
+    H: "#ffffff", C: "#000000", N: "#0000ff", O: "#00ff00", S: "#ffff00", P: "#ff8000"
+  };
+
+  function isHalogen(el) {
+    return el === "F" || el === "Cl" || el === "Br" || el === "I" || el === "At";
+  }
+
   var colorSchemes = {
     ciflordg: {
       name: "ciflordg (default)",
@@ -456,6 +483,69 @@
     jmol: {
       name: "Jmol (CPK)",
       color: function (el) { return JMOL_COLORS[el] || null; }
+    },
+    fmpresentation: {
+      name: "fm-presentation",
+      color: function (el) {
+        if (isMetal(el)) {
+          return "#ff0000";
+        }
+
+        if (isHalogen(el)) {
+          return "#ccffcc";
+        }
+
+        return FM_PRESENTATION_COLORS[el] || JMOL_COLORS[el] || null;
+      },
+      /* Ball & stick radii (Å) of this scheme. */
+      radius: function (el) {
+        if (isMetal(el)) {
+          return 0.39;
+        }
+
+        if (isHalogen(el)) {
+          return 0.24;
+        }
+
+        if (el === "H") {
+          return 0.135;
+        }
+
+        return 0.2;
+      }
+    },
+    sdstandard: {
+      name: "sd-standard",
+      color: function (el) {
+        if (isMetal(el)) {
+          return "#ff0000";
+        }
+
+        if (isHalogen(el)) {
+          return "#ccffcc";
+        }
+
+        return SD_STANDARD_COLORS[el] || JMOL_COLORS[el] || null;
+      },
+      radius: function (el) {
+        if (isMetal(el)) {
+          return 0.375;
+        }
+
+        if (el === "S") {
+          return 0.27;
+        }
+
+        if (isHalogen(el)) {
+          return 0.24;
+        }
+
+        if (el === "H") {
+          return 0.135;
+        }
+
+        return 0.2;
+      }
     },
     gray: {
       name: "Grayscale (publication)",
@@ -511,7 +601,7 @@
     return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   }
 
-  /* Darken a colour until lines drawn with it stay visible on white. */
+  /* Darken a color until lines drawn with it stay visible on white. */
   function contrastColor(hex, maxLuminance) {
     var out = hex;
     var guard = 0;
@@ -524,7 +614,80 @@
     return out;
   }
 
-  /* Lighten a colour until lines/labels drawn with it stay visible on a dark plot. */
+  /* -------------------------------------------------
+     Ball & stick radii
+
+     Default ball radius (Å) derived from the covalent radius
+     (Cordero et al., Dalton Trans. 2008): 0.15 + 0.3 × r_cov,
+     capped at 0.55 Å; H gets 0.2 Å. Per-element overrides win.
+     ------------------------------------------------- */
+
+  var COVALENT_RADII = {
+    H: 0.31, He: 0.28, Li: 1.28, Be: 0.96, B: 0.84, C: 0.76, N: 0.71, O: 0.66, F: 0.57, Ne: 0.58,
+    Na: 1.66, Mg: 1.41, Al: 1.21, Si: 1.11, P: 1.07, S: 1.05, Cl: 1.02, Ar: 1.06, K: 2.03, Ca: 1.76,
+    Sc: 1.70, Ti: 1.60, V: 1.53, Cr: 1.39, Mn: 1.39, Fe: 1.32, Co: 1.26, Ni: 1.24, Cu: 1.32, Zn: 1.22,
+    Ga: 1.22, Ge: 1.20, As: 1.19, Se: 1.20, Br: 1.20, Kr: 1.16, Rb: 2.20, Sr: 1.95, Y: 1.90, Zr: 1.75,
+    Nb: 1.64, Mo: 1.54, Tc: 1.47, Ru: 1.46, Rh: 1.42, Pd: 1.39, Ag: 1.45, Cd: 1.44, In: 1.42, Sn: 1.39,
+    Sb: 1.39, Te: 1.38, I: 1.39, Xe: 1.40, Cs: 2.44, Ba: 2.15, La: 2.07, Ce: 2.04, Pr: 2.03, Nd: 2.01,
+    Sm: 1.98, Eu: 1.98, Gd: 1.96, Tb: 1.94, Dy: 1.92, Ho: 1.92, Er: 1.89, Tm: 1.90, Yb: 1.87, Lu: 1.87,
+    Hf: 1.75, Ta: 1.70, W: 1.62, Re: 1.51, Os: 1.44, Ir: 1.41, Pt: 1.36, Au: 1.36, Hg: 1.32, Tl: 1.45,
+    Pb: 1.46, Bi: 1.48, Th: 2.06, U: 1.96
+  };
+
+  var activeRadiusOverrides = {};
+
+  function defaultBallRadius(element) {
+    element = normalizeElement(element);
+
+    if (element === "H") {
+      return 0.2;
+    }
+
+    var cov = COVALENT_RADII[element] || 1.5;
+
+    return Math.round(Math.min(0.55, 0.15 + 0.3 * cov) * 100) / 100;
+  }
+
+  function setBallRadii(overrides) {
+    activeRadiusOverrides = {};
+
+    Object.keys(overrides || {}).forEach(function (el) {
+      var r = Number(overrides[el]);
+
+      if (isFinite(r) && r > 0) {
+        activeRadiusOverrides[normalizeElement(el)] = r;
+      }
+    });
+  }
+
+  /*
+    Default radius before per-element overrides: the color scheme's own
+    radius if it defines one (e.g. fm-presentation), otherwise the
+    covalent-radius default.
+  */
+  function schemeBallRadius(element) {
+    element = normalizeElement(element);
+
+    var scheme = colorSchemes[activeScheme];
+
+    if (scheme && typeof scheme.radius === "function") {
+      var r = Number(scheme.radius(element));
+
+      if (isFinite(r) && r > 0) {
+        return r;
+      }
+    }
+
+    return defaultBallRadius(element);
+  }
+
+  function ballRadiusForElement(element) {
+    element = normalizeElement(element);
+
+    return activeRadiusOverrides[element] || schemeBallRadius(element);
+  }
+
+  /* Lighten a color until lines/labels drawn with it stay visible on a dark plot. */
   function lightColor(hex, minLuminance) {
     var out = hex;
     var guard = 0;
@@ -540,7 +703,7 @@
   /*
     Adapt an element style for a dark plot background: outlines and labels
     are lightened, the pale "light mode" fill becomes a dark tint of the
-    element colour. The bright base colour stays as it is.
+    element color. The bright base color stays as it is.
   */
   function adaptStyleForDark(style, paper) {
     var out = cloneObject(style);
@@ -577,7 +740,7 @@
     };
   }
 
-  /* The single "element colour" shown in the colour editor. */
+  /* The single "element color" shown in the color editor. */
   function baseColorForElement(element, schemeKey) {
     element = normalizeElement(element);
     schemeKey = schemeKey || activeScheme;
@@ -691,6 +854,10 @@
     baseColorForElement: baseColorForElement,
     mixHex: mixHex,
     adaptStyleForDark: adaptStyleForDark,
+    defaultBallRadius: defaultBallRadius,
+    setBallRadii: setBallRadii,
+    ballRadiusForElement: ballRadiusForElement,
+    schemeBallRadius: schemeBallRadius,
     isValidHex: isValidHex,
     hydrogenParentMaxDistance: hydrogenParentMaxDistance
   };

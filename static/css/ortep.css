@@ -334,8 +334,8 @@
 
 /*
   The ORTEP is drawn natively for its plot background (Display >
-  Plot background), never colour-inverted, so the screen shows exactly
-  the colours of the exported SVG/PNG. The box matches the plot paper.
+  Plot background), never color-inverted, so the screen shows exactly
+  the colors of the exported SVG/PNG. The box matches the plot paper.
 */
 @media (prefers-color-scheme: dark) {
   .ortep-svg-box {
@@ -387,7 +387,7 @@
   }
 }
 /* -------------------------------------------------
-   ORTEP element colour editor and settings
+   ORTEP element color editor and settings
    ------------------------------------------------- */
 
 .ortep-color-editor-wrap {
@@ -471,4 +471,160 @@
 
 .ortep-settings-hint {
   margin-top: 0;
+}
+
+/* Ball & stick: element editor with an extra radius column */
+
+.ortep-ellipsoid-only[hidden],
+.ortep-balls-only[hidden] {
+  display: none;
+}
+
+.ortep-color-editor.with-radius {
+  grid-template-columns: 1fr;
+}
+
+.ortep-section-body .ortep-color-row input.ortep-radius-input {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 4.4rem;
+  margin: 0;
+  padding: 0.12rem 0.3rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.8rem;
+}
+
+.ortep-color-row.is-radius-override input.ortep-radius-input {
+  border-color: var(--accent);
+}
+
+.ortep-radius-unit {
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+
+/* PNG export resolution */
+
+.ortep-png-scale-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  margin: 0.75rem 0 0.35rem;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.ortep-png-scale-row select {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0.24rem 0.35rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  color: var(--text);
+  font-size: 0.84rem;
+}
+
+/* Bond colors */
+
+.ortep-bond-color-row {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.45rem 0;
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.ortep-bond-color-row[hidden] {
+  display: none;
+}
+
+.ortep-bond-color-row span {
+  flex: 1 1 auto;
+}
+
+.ortep-section-body .ortep-bond-color-row input[type="color"] {
+  flex: 0 0 auto;
+  width: 2rem;
+  height: 1.5rem;
+  margin: 0;
+  padding: 0.1rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--input-bg);
+  cursor: pointer;
+}
+
+.ortep-bond-color-row.is-auto input[type="color"] {
+  opacity: 0.45;
+}
+
+.ortep-light-controls {
+  margin: 0.45rem 0 0.55rem;
+}
+
+.ortep-light-controls[hidden] {
+  display: none;
+}
+
+/* Light direction ball: click or drag where the light should come from */
+
+.ortep-light-ball-wrap {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.ortep-light-ball {
+  flex: 0 0 auto;
+  cursor: crosshair;
+  touch-action: none;
+  border-radius: 50%;
+}
+
+.ortep-light-ball:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.ortep-light-sliders {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ortep-light-sliders .ortep-slider-control {
+  margin: 0.3rem 0;
+}
+
+.ortep-light-label {
+  color: var(--muted);
+  font-size: 0.82rem;
+}
+
+.ortep-light-hint {
+  margin: 0.15rem 0 0.35rem;
+  font-size: 0.74rem;
+  line-height: 1.3;
+}
+
+.ortep-png-scale-row + .ortep-png-scale-row {
+  margin-top: 0.25rem;
+}
+
+.ortep-bond-color-row.is-disabled {
+  opacity: 0.45;
+}
+
+.ortep-png-scale-row span {
+  flex: 0 0 7.2rem;
+  white-space: nowrap;
+}
+
+.ortep-png-scale-row select {
+  flex: 1 1 auto;
 }

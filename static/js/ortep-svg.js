@@ -2468,6 +2468,100 @@
     return lower.concat(upper);
   }
 
+  /*
+    Smooth shading profiles for the 3D shaded mode.
+
+    The earlier gradients had only four stops joined linearly; the kinks
+    between them showed as visible rings (Mach bands), most strongly on
+    very saturated colors such as pure green. These profiles sample a
+    smooth curve at many stops instead:
+    - reflectance: white specular highlight, a Gaussian around the light
+      point (0 = matte, 1 = default, 1.5 = glossy)
+    - shading: darkening toward the far side, a smoothstep (0 = flat)
+  */
+  function mixHexColor(a, b, t) {
+    if (CIFLord.Elements && CIFLord.Elements.mixHex) {
+      return CIFLord.Elements.mixHex(a, b, t);
+    }
+
+    return a;
+  }
+
+  function smoothStep(e0, e1, x) {
+    var t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
+
+    return t * t * (3 - 2 * t);
+  }
+
+  function clamp01(v) {
+    return Math.max(0, Math.min(1, v));
+  }
+
+  /* Stops for a sphere's radial gradient (offset 0 = light point, 1 = far rim). */
+  function sphereGradientStops(base, shading, reflectance) {
+    var stops = [];
+    var n = 16;
+
+    for (var i = 0; i <= n; i++) {
+      var t = i / n;
+      var light = clamp01(0.85 * reflectance * Math.exp(-(t * t) / (0.233 * 0.233)));
+      var dark = clamp01(0.45 * shading * Math.pow(smoothStep(0.5, 1.0, t), 1.15));
+      var color = mixHexColor(mixHexColor(base, "#ffffff", light), "#000000", dark);
+
+      stops.push({ offset: t, color: color });
+    }
+
+    return stops;
+  }
+
+  /*
+    Stops across a bond cylinder (offset 0 = lit edge, 1 = far edge).
+    highlightAt: position of the highlight; litDark/farDark: edge darkness.
+  */
+  function cylinderGradientStops(base, highlightAt, litDark, farDark, shading, reflectance) {
+    var stops = [];
+    var n = 14;
+
+    for (var i = 0; i <= n; i++) {
+      var t = i / n;
+      var d = (t - highlightAt) / 0.17;
+      var light = clamp01(0.6 * reflectance * Math.exp(-d * d));
+      var edge = Math.max(
+        litDark * (1 - smoothStep(0, highlightAt, t)),
+        farDark * smoothStep(highlightAt + 0.2, 1, t)
+      );
+      var dark = clamp01(edge * shading);
+      var color = mixHexColor(mixHexColor(base, "#ffffff", light), "#000000", dark);
+
+      stops.push({ offset: t, color: color });
+    }
+
+    return stops;
+  }
+
+  function gradientStopsSvg(stops) {
+    return stops.map(function (s) {
+      return "<stop offset=\"" + s.offset.toFixed(3) + "\" stop-color=\"" + s.color + "\"/>";
+    }).join("");
+  }
+
+  /*
+    Ball & stick: an isotropic sphere with the element's ball radius (Å),
+    expressed as three equal axes so every ellipsoid code path (silhouette,
+    bond clipping, label clearance, fill modes) works unchanged.
+  */
+  function ballAxesForAtom(atom, ballScale) {
+    var r = (CIFLord.Elements && CIFLord.Elements.ballRadiusForElement
+      ? CIFLord.Elements.ballRadiusForElement(atom.element)
+      : 0.35) * (ballScale > 0 ? ballScale : 1);
+
+    return [
+      [r, 0, 0],
+      [0, r, 0],
+      [0, 0, r]
+    ];
+  }
+
   function collectDrawingPoints(model, fragment, options) {
     var probability = options.probability || 50;
     var visualScale = options.ellipsoidScale || 1;
@@ -2476,7 +2570,11 @@
     fragment.atoms.forEach(function (atom) {
       points.push(atom.cart);
 
-      var axes = ellipsoidAxes(model, atom, probability, visualScale);
+      var asBall = options.ballMode ||
+        (options.carbonAsBalls && (atom.element === "C" || atom.element === "H"));
+      var axes = asBall
+        ? ballAxesForAtom(atom, options.ballScale)
+        : ellipsoidAxes(model, atom, probability, visualScale);
 
       if (!axes) {
         var isoR = isotropicSphereRadiusAngstrom(atom, probability, visualScale);
@@ -2570,8 +2668,39 @@
     */
     /*
       Plot background ("paper"): white, or dark when options.plotBackground
-      is "dark". Default ink colours follow the paper.
+      is "dark". Default ink colors follow the paper.
     */
+    /* Atom model: "ellipsoids" (ORTEP, default) or "balls" (ball & stick). */
+    var ballMode = options.atomModel === "balls";
+
+    /*
+      Ellipsoid mode only: draw C and H as plain balls (scheme radius) and
+      keep ellipsoids for all other atoms, as in Diamond "sd-standard".
+    */
+    var carbonAsBalls = !ballMode && options.carbonAsBalls === true;
+
+    /*
+      Ball mode only: draw the three principal circles on the balls
+      (Diamond style 2 "ball with lines"); C and H stay plain balls
+      (Diamond style 1) unless "Inner lines on C atoms" is set for C.
+    */
+    var ballLines = ballMode && options.ballLines === true;
+
+    function ballHasLines(atom) {
+      return ballLines &&
+        atom.element !== "H" &&
+        (atom.element !== "C" || options.innerLinesOnCarbon === true);
+    }
+
+    function drawsAsBall(atom) {
+      return ballMode || (carbonAsBalls && (atom.element === "C" || atom.element === "H"));
+    }
+    var ballScale = Number(options.ballScale);
+
+    if (!isFinite(ballScale) || ballScale <= 0) {
+      ballScale = 1;
+    }
+
     var darkPlot = options.plotBackground === "dark";
     var paper = darkPlot ? "#161b26" : "#ffffff";
 
@@ -2581,8 +2710,8 @@
 
     /*
       Atom fill mode:
-      - "light":  classic ORTEP, pale tint of the element colour (original look)
-      - "solid":  full element colour
+      - "light":  classic ORTEP, pale tint of the element color (original look)
+      - "solid":  full element color
       - "shaded": 3D look, radial gradient with highlight (light from top left)
     */
     var fillMode = ["solid", "shaded", "toon", "toonLight"].indexOf(options.fillMode) >= 0
@@ -2591,13 +2720,84 @@
     var toonInk = darkPlot ? "#e8eaed" : "#1a1a1a";
 
     /*
+      Bond colors:
+      - options.bondColorCustom: color of one-color bonds (empty = auto,
+        black on white / light grey on dark)
+      - options.metalBondMode: "same" (default) | "color" | "dashed";
+        bonds to a metal atom get options.metalBondColor and, with "dashed",
+        a dashed line. A manual per-bond style override still wins.
+    */
+    function isHexColor(value) {
+      return /^#[0-9a-fA-F]{6}$/.test(String(value || ""));
+    }
+
+    function hexLuminance(hex) {
+      var n = parseInt(String(hex).slice(1), 16);
+
+      return (0.2126 * ((n >> 16) & 255) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255)) / 255;
+    }
+
+    var customMonoBondColor = isHexColor(options.bondColorCustom) ? options.bondColorCustom : null;
+    var metalBondMode = ["color", "dashed"].indexOf(options.metalBondMode) >= 0 ? options.metalBondMode : "same";
+    var metalBondColor = isHexColor(options.metalBondColor) ? options.metalBondColor : "#000000";
+
+    /* Keep very dark metal-bond colors visible on a dark plot. */
+    if (darkPlot && hexLuminance(metalBondColor) < 0.25) {
+      metalBondColor = "#e5e7eb";
+    }
+
+    /*
       Cartoon modes:
-      - "toon":      full element colour, black ink outline
-      - "toonLight": the colours of the light (classic ORTEP) mode - pale
-                     fill, outlines in the element colour - drawn in the
+      - "toon":      full element color, black ink outline
+      - "toonLight": the colors of the light (classic ORTEP) mode - pale
+                     fill, outlines in the element color - drawn in the
                      cartoon shape (hard shadow band, highlight, thick outline)
     */
     var isToon = fillMode === "toon" || fillMode === "toonLight";
+
+    /*
+      Light for the 3D shaded and cartoon modes.
+      options.lightX / options.lightY: where the light sits on a unit disk
+      seen from the viewer (screen space, y grows downward). (0, 0) is light
+      from the front; the rim (|l| = 1) is grazing light from the side.
+      Default (-0.51, -0.66): from the upper left, in front of the plane.
+      options.shadingStrength: 0 (flat) … 1 (default) … 1.5 (strong).
+    */
+    var lightX = Number(options.lightX);
+    var lightY = Number(options.lightY);
+
+    if (!isFinite(lightX) || !isFinite(lightY)) {
+      lightX = -0.51;
+      lightY = -0.66;
+    }
+
+    var lightLength = Math.sqrt(lightX * lightX + lightY * lightY);
+
+    if (lightLength > 1) {
+      lightX /= lightLength;
+      lightY /= lightLength;
+      lightLength = 1;
+    }
+    var shadingStrength = Number(options.shadingStrength);
+
+    if (!isFinite(shadingStrength) || shadingStrength < 0) {
+      shadingStrength = 1;
+    }
+
+    /* Strength of the white highlight (specular), independent of shading. */
+    var reflectance = Number(options.reflectance);
+
+    if (!isFinite(reflectance) || reflectance < 0) {
+      reflectance = 1;
+    }
+
+    function shade(t) {
+      return Math.max(0, Math.min(1, t * shadingStrength));
+    }
+
+    function f3(v) {
+      return v.toFixed(3);
+    }
     var toonCount = 0;
     /*
       Ellipsoid style (inner lines):
@@ -2625,9 +2825,21 @@
       return style.baseColor || style.stroke || "#808080";
     }
 
+    /*
+      Line and label color: "element" (default, derived from the element
+      color) or "ink" (black on white, light grey on a dark plot).
+    */
+    var inkColor = darkPlot ? "#e5e7eb" : "#000000";
+    var lineInk = options.lineColorMode === "ink";
+    var labelInk = options.labelColorMode === "ink";
+
     function atomOutlineColor(style) {
       if (fillMode === "toon") {
         return toonInk;
+      }
+
+      if (lineInk) {
+        return inkColor;
       }
 
       if (fillMode === "toonLight") {
@@ -2652,11 +2864,10 @@
 
         if (!gradientDefs[id]) {
           gradientDefs[id] =
-            "<radialGradient id=\"" + id + "\" cx=\"0.4\" cy=\"0.36\" r=\"0.7\" fx=\"0.32\" fy=\"0.27\">" +
-              "<stop offset=\"0\" stop-color=\"" + mixColor(base, "#ffffff", 0.85) + "\"/>" +
-              "<stop offset=\"0.22\" stop-color=\"" + mixColor(base, "#ffffff", 0.35) + "\"/>" +
-              "<stop offset=\"0.65\" stop-color=\"" + base + "\"/>" +
-              "<stop offset=\"1\" stop-color=\"" + mixColor(base, "#000000", 0.45) + "\"/>" +
+            "<radialGradient id=\"" + id + "\"" +
+              " cx=\"" + f3(0.5 + 0.2 * lightX) + "\" cy=\"" + f3(0.5 + 0.2 * lightY) + "\" r=\"0.7\"" +
+              " fx=\"" + f3(0.5 + 0.35 * lightX) + "\" fy=\"" + f3(0.5 + 0.35 * lightY) + "\">" +
+              gradientStopsSvg(sphereGradientStops(base, shadingStrength, reflectance)) +
             "</radialGradient>";
         }
 
@@ -2916,7 +3127,10 @@
 
     var drawingPoints = collectDrawingPoints(model, renderFragment, {
       probability: probability,
-      ellipsoidScale: ellipsoidScale
+      ellipsoidScale: ellipsoidScale,
+      ballMode: ballMode,
+      carbonAsBalls: carbonAsBalls,
+      ballScale: ballScale
     });
 
     if (!drawingPoints.length) {
@@ -3369,7 +3583,7 @@
     }
 
     /*
-      Cartoon (cel-shaded) atom: flat base colour, one hard-edged shadow
+      Cartoon (cel-shaded) atom: flat base color, one hard-edged shadow
       band toward the bottom right, a white highlight spot, thick ink outline.
     */
     function toonShapeSvg(hull, style) {
@@ -3391,37 +3605,45 @@
       var light = fillMode === "toonLight";
       var base = light ? (style.fill || "#ffffff") : atomBaseColor(style);
       var shadow = light && !darkPlot
-        ? mixColor(base, style.stroke || "#333333", 0.3)
-        : mixColor(base, "#000000", 0.38);
+        ? mixColor(base, style.stroke || "#333333", shade(0.3))
+        : mixColor(base, "#000000", shade(0.38));
       var ink = light ? (style.stroke || "#333333") : toonInk;
       var id = gradientPrefix + "t" + (toonCount++);
       var pts = hull.map(function (p) {
         return p.x.toFixed(2) + "," + p.y.toFixed(2);
       }).join(" ");
-      /* Outline thickness follows the "ORTEP lines" slider. */
+      /* Outline thickness follows the "Line width" slider. */
       var inkWidth = 3.4 * finalOrtepLineScale;
       var r = Math.min(w, h);
 
       gradientDefs[id] = "<clipPath id=\"" + id + "\"><polygon points=\"" + pts + "\"/></clipPath>";
 
       /*
-        One hard shadow band: the hull is filled dark, then the base colour
+        One hard shadow band: the hull is filled dark, then the base color
         is drawn as the same hull shifted toward the light (top left),
         clipped to the atom, leaving a crescent bottom right.
       */
       var shifted = hull.map(function (p) {
-        return (p.x - w * 0.16).toFixed(2) + "," + (p.y - h * 0.16).toFixed(2);
+        return (p.x + w * 0.27 * lightX).toFixed(2) + "," + (p.y + h * 0.27 * lightY).toFixed(2);
       }).join(" ");
+      /* Highlight spot toward the light, elongated across the light direction. */
+      var hlX = cx + w * 0.38 * lightX;
+      var hlY = cy + h * 0.38 * lightY;
+      var hlRot = lightLength > 0.05
+        ? Math.atan2(lightY, lightX) * 180 / Math.PI + 100
+        : -35;
       var bandSvg =
         "<polygon points=\"" + pts + "\" fill=\"" + shadow + "\"/>" +
         "<polygon points=\"" + shifted + "\" fill=\"" + base + "\"/>";
 
       return "<g clip-path=\"url(#" + id + ")\">" +
           bandSvg +
-          "<ellipse cx=\"" + (cx - w * 0.2).toFixed(2) + "\" cy=\"" + (cy - h * 0.22).toFixed(2) +
-            "\" rx=\"" + (r * 0.16).toFixed(2) + "\" ry=\"" + (r * 0.1).toFixed(2) +
-            "\" transform=\"rotate(-35 " + (cx - w * 0.2).toFixed(2) + " " + (cy - h * 0.22).toFixed(2) + ")\"" +
-            " fill=\"#ffffff\" fill-opacity=\"0.9\"/>" +
+          (reflectance > 0
+            ? "<ellipse cx=\"" + hlX.toFixed(2) + "\" cy=\"" + hlY.toFixed(2) +
+              "\" rx=\"" + (r * 0.16).toFixed(2) + "\" ry=\"" + (r * 0.1).toFixed(2) +
+              "\" transform=\"rotate(" + hlRot.toFixed(1) + " " + hlX.toFixed(2) + " " + hlY.toFixed(2) + ")\"" +
+              " fill=\"#ffffff\" fill-opacity=\"" + (0.9 * Math.min(1, reflectance)).toFixed(2) + "\"/>"
+            : "") +
         "</g>" +
         "<polygon points=\"" + pts + "\" fill=\"none\" stroke=\"" + ink + "\" stroke-width=\"" + inkWidth.toFixed(2) + "\" stroke-linejoin=\"round\"/>";
     }
@@ -3465,6 +3687,10 @@
     }
 
     function fallbackAtomRadiusAngstrom(atom, style) {
+      if (drawsAsBall(atom)) {
+        return ballAxesForAtom(atom, ballScale)[0][0];
+      }
+
       var isoR = isoDisplayRadiusAngstrom(atom);
 
       if (isoR != null) {
@@ -3476,7 +3702,9 @@
 
     function getAxesForAtom(atom) {
       if (!Object.prototype.hasOwnProperty.call(axesCache, atom.key)) {
-        var axes = ellipsoidAxes(model, atom, probability, ellipsoidScale);
+        var axes = drawsAsBall(atom)
+          ? ballAxesForAtom(atom, ballScale)
+          : ellipsoidAxes(model, atom, probability, ellipsoidScale);
 
         if (!axes) {
           /*
@@ -4266,7 +4494,7 @@
         "<text x=\"" + placement.x.toFixed(2) +
         "\" y=\"" + placement.y.toFixed(2) +
         "\" font-family=\"Arial, sans-serif\" font-size=\"" + labelFontSize +
-        "\" fill=\"" + (style.labelColor || "#111111") +
+        "\" fill=\"" + (labelInk ? inkColor : (style.labelColor || "#111111")) +
         "\" stroke=\"" + paper + "\" stroke-width=\"" + labelHaloWidth +
         "\" paint-order=\"stroke fill\" stroke-linejoin=\"round\">" +
        atomLabelSvg(atom) +
@@ -4309,7 +4537,7 @@
       }
 
       /*
-        Two-colored bonds use the element colour for every element
+        Two-colored bonds use the element color for every element
         (including C and H).
       */
       var style = styleForElement(atom.element);
@@ -4344,11 +4572,21 @@
       var nx = -dy / len;
       var ny = dx / len;
 
-      /* Let the start of the gradient face the light (top left). */
-      if (nx + ny > 0) {
+      /* Let the start of the gradient face the light. */
+      if (nx * lightX + ny * lightY < 0) {
         nx = -nx;
         ny = -ny;
       }
+
+      /*
+        How much the light falls across the bond: 0 = along the bond or
+        from the front (highlight centred, both edges equally dark),
+        1 = fully from the side (highlight near the lit edge).
+      */
+      var across = Math.min(1, (nx * lightX + ny * lightY) / 0.834);
+      var litEdgeDark = 0.35 - 0.15 * across;
+      var farEdgeDark = 0.35 + 0.15 * across;
+      var highlightAt = 0.5 - 0.22 * across;
 
       var mx = (ax + bx) / 2;
       var my = (ay + by) / 2;
@@ -4359,10 +4597,7 @@
         "<linearGradient id=\"" + id + "\" gradientUnits=\"userSpaceOnUse\"" +
           " x1=\"" + (mx + nx * h).toFixed(2) + "\" y1=\"" + (my + ny * h).toFixed(2) + "\"" +
           " x2=\"" + (mx - nx * h).toFixed(2) + "\" y2=\"" + (my - ny * h).toFixed(2) + "\">" +
-          "<stop offset=\"0\" stop-color=\"" + mixColor(color, "#000000", 0.2) + "\"/>" +
-          "<stop offset=\"0.28\" stop-color=\"" + mixColor(color, "#ffffff", 0.6) + "\"/>" +
-          "<stop offset=\"0.62\" stop-color=\"" + color + "\"/>" +
-          "<stop offset=\"1\" stop-color=\"" + mixColor(color, "#000000", 0.5) + "\"/>" +
+          gradientStopsSvg(cylinderGradientStops(color, highlightAt, litEdgeDark, farEdgeDark, shadingStrength, reflectance)) +
         "</linearGradient>";
 
       return "url(#" + id + ")";
@@ -4377,7 +4612,10 @@
       }
 
       var override = bondOverrideFor(bond);
-      var bondDashed = override.style === "dashed";
+      var isMetalBond = metalBondMode !== "same" &&
+        (isMetalElement(a.element) || isMetalElement(b.element));
+      var bondDashed = override.style === "dashed" ||
+        (override.style !== "solid" && isMetalBond && metalBondMode === "dashed");
 //      var bondDashArray = bondDashed
 //        ? (bondWidth * 3.5).toFixed(2) + " " + (bondWidth * 3.0).toFixed(2)
 //        : "";
@@ -4459,9 +4697,16 @@
         makeBondHitSvg(bond, x1, y1, x2, y2)
       );
 
+      /* Metal bonds with their own color are never two-colored. */
+      var bondTwoColored = twoColoredBonds && !isMetalBond;
+      var thisBondColor = isMetalBond
+        ? metalBondColor
+        : (customMonoBondColor || bondColor);
+      var ownBondColor = isMetalBond || !!customMonoBondColor;
+
       var coreBondSvg = "";
 
-      if (twoColoredBonds) {
+      if (bondTwoColored) {
         var midX = ((paCore.x + pbCore.x) / 2).toFixed(2);
         var midY = ((paCore.y + pbCore.y) / 2).toFixed(2);
 
@@ -4502,8 +4747,11 @@
             x2,
             y2,
             fillMode === "shaded"
-              ? bondStroke(mixColor(bondColor, "#ffffff", 0.4), paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth)
-              : bondColor,
+              ? bondStroke(
+                  ownBondColor ? thisBondColor : mixColor(thisBondColor, "#ffffff", 0.4),
+                  paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth
+                )
+              : thisBondColor,
             bondWidth,
             bondLineCap,
             bondDashArray
@@ -4511,8 +4759,8 @@
       }
 
       if (fillMode === "toon") {
-        if (!twoColoredBonds) {
-          coreBondSvg = makeLineSvg(x1, y1, x2, y2, darkPlot ? "#7b8390" : "#d9d9d9", bondWidth, "butt", bondDashArray);
+        if (!bondTwoColored) {
+          coreBondSvg = makeLineSvg(x1, y1, x2, y2, ownBondColor ? thisBondColor : (darkPlot ? "#7b8390" : "#d9d9d9"), bondWidth, "butt", bondDashArray);
         }
 
         coreBondSvg =
@@ -4521,10 +4769,10 @@
       }
 
       if (fillMode === "toonLight") {
-        /* Pale bond core, outlined in the element colour (light-mode colours). */
+        /* Pale bond core, outlined in the element color (light-mode colors). */
         var inkWidthBond = bondWidth + toonBondInkExtra;
 
-        if (twoColoredBonds) {
+        if (bondTwoColored) {
           var midLX = ((paCore.x + pbCore.x) / 2).toFixed(2);
           var midLY = ((paCore.y + pbCore.y) / 2).toFixed(2);
           var inkA = bondCoreColorForAtom(a);
@@ -4537,8 +4785,8 @@
             makeLineSvg(midLX, midLY, x2, y2, mixColor(inkB, paper, 0.6), bondWidth, "butt", bondDashArray);
         } else {
           coreBondSvg =
-            makeLineSvg(x1, y1, x2, y2, bondColor, inkWidthBond, "round", bondDashArray) +
-            makeLineSvg(x1, y1, x2, y2, mixColor(bondColor, paper, 0.78), bondWidth, "butt", bondDashArray);
+            makeLineSvg(x1, y1, x2, y2, thisBondColor, inkWidthBond, "round", bondDashArray) +
+            makeLineSvg(x1, y1, x2, y2, mixColor(thisBondColor, paper, 0.78), bondWidth, "butt", bondDashArray);
         }
       }
 
@@ -4717,7 +4965,9 @@
           effectiveStyle = "outline";
         }
 
-        if (!wantsInnerLines || effectiveStyle === "outline") {
+        if (ballHasLines(atom)) {
+          effectiveStyle = "principal";
+        } else if (drawsAsBall(atom) || !wantsInnerLines || effectiveStyle === "outline") {
           effectiveStyle = "none";
         }
 
@@ -4926,6 +5176,8 @@ CIFLord.OrtepSvg = {
   rotateView: rotateView,
 
   makeSvg: makeSvgPublic,
+
+  sphereGradientStops: sphereGradientStops,
 
   _internal: {
     eigenSym3: eigenSym3,

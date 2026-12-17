@@ -586,7 +586,7 @@
 
                   <div class="ortep-slider-control">
                     <div class="ortep-slider-meta">
-                      <label for="ortep-input-ortep-line-scale">ORTEP lines</label>
+                      <label for="ortep-input-ortep-line-scale" title="Ellipsoid lines, atom outlines and cartoon outlines">Line width</label>
                       <span id="ortep-ortep-line-scale-value" class="ortep-slider-value">1.00×</span>
                     </div>
                     <input id="ortep-input-ortep-line-scale" type="range" value="1" min="0.3" max="3" step="0.05">
@@ -601,16 +601,7 @@
                   </div>
 
                   <label>
-                    Plot background
-                    <select id="ortep-select-plot-background">
-                      <option value="auto" selected>Auto (follows app theme)</option>
-                      <option value="white">White</option>
-                      <option value="dark">Dark</option>
-                    </select>
-                  </label>
-
-                  <label>
-                    Element colours
+                    Element colors
                     <select id="ortep-select-color-scheme"></select>
                   </label>
 
@@ -618,40 +609,150 @@
                     Atom fill
                     <select id="ortep-select-fill-mode">
                       <option value="light" selected>Light (classic ORTEP)</option>
-                      <option value="solid">Solid colour</option>
+                      <option value="solid">Solid color</option>
                       <option value="shaded">3D shaded</option>
                       <option value="toon">Cartoon (cel-shaded)</option>
                       <option value="toonLight">Cartoon light</option>
                     </select>
                   </label>
 
+                  <div class="ortep-light-controls" hidden>
+                    <div class="ortep-light-ball-wrap">
+                      <svg id="ortep-light-ball" class="ortep-light-ball" viewBox="0 0 64 64" width="72" height="72"
+                           tabindex="0" role="group" aria-label="Light position: click or drag on the ball; arrow keys move it, double-click resets">
+                        <defs>
+                          <radialGradient id="ortep-light-ball-gradient" cx="0.4" cy="0.37" r="0.7" fx="0.32" fy="0.27">
+                            <stop offset="0" stop-color="#f4f6f8"/>
+                            <stop offset="0.22" stop-color="#c9ced4"/>
+                            <stop offset="0.65" stop-color="#8f98a2"/>
+                            <stop offset="1" stop-color="#4f565e"/>
+                          </radialGradient>
+                        </defs>
+                        <circle cx="32" cy="32" r="28" fill="url(#ortep-light-ball-gradient)" stroke="#5b636c" stroke-width="0.8"/>
+                        <circle id="ortep-light-ball-marker" cx="17.6" cy="13.5" r="3.6" fill="#fbbf24" stroke="#b45309" stroke-width="1.2"/>
+                      </svg>
+                      <div class="ortep-light-sliders">
+                        <div class="ortep-slider-meta">
+                          <span class="ortep-light-label">Light</span>
+                          <span id="ortep-light-position-value" class="ortep-slider-value">upper left</span>
+                        </div>
+                        <p class="hint ortep-light-hint">Click or drag on the ball to place the light. Centre = from the front, rim = from the side. Double-click resets.</p>
+
+                        <div class="ortep-slider-control">
+                          <div class="ortep-slider-meta">
+                            <label for="ortep-input-shading-strength" title="Darkening of the side away from the light">Shading</label>
+                            <span id="ortep-shading-strength-value" class="ortep-slider-value">100%</span>
+                          </div>
+                          <input id="ortep-input-shading-strength" type="range" value="1" min="0" max="1.5" step="0.05">
+                        </div>
+
+                        <div class="ortep-slider-control">
+                          <div class="ortep-slider-meta">
+                            <label for="ortep-input-reflectance" title="Strength of the white highlight: matte to glossy">Reflectance</label>
+                            <span id="ortep-reflectance-value" class="ortep-slider-value">100%</span>
+                          </div>
+                          <input id="ortep-input-reflectance" type="range" value="1" min="0" max="1.5" step="0.05">
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
                   <label>
-                    Ellipsoid style
-                    <select id="ortep-select-ellipsoid-style">
-                      <option value="principal" selected>Principal ellipses</option>
-                      <option value="octant">Octant (classic ORTEP)</option>
-                      <option value="axes">Principal axes</option>
-                      <option value="outline">Outline only (no inner lines)</option>
+                    Line color
+                    <select id="ortep-select-line-color">
+                      <option value="element" selected>Element color</option>
+                      <option value="ink">Black (light on dark plot)</option>
                     </select>
                   </label>
 
-                  <label class="checkbox-row ortep-checkbox-row">
-                    <input id="ortep-opt-show-backfaces" type="checkbox">
-                    Show ORTEP backfaces
+                  <label>
+                    Label color
+                    <select id="ortep-select-label-color">
+                      <option value="element" selected>Element color</option>
+                      <option value="ink">Black (light on dark plot)</option>
+                    </select>
                   </label>
 
-                  <label class="checkbox-row ortep-checkbox-row">
-                    <input id="ortep-opt-inner-lines-c" type="checkbox">
-                    Inner lines on C atoms
+                  <label>
+                    Atom model
+                    <select id="ortep-select-atom-model">
+                      <option value="ellipsoids" selected>Ellipsoids (ORTEP)</option>
+                      <option value="balls">Ball &amp; stick</option>
+                    </select>
                   </label>
+
+                  <div class="ortep-ellipsoid-only">
+                    <label>
+                      Ellipsoid style
+                      <select id="ortep-select-ellipsoid-style">
+                        <option value="principal" selected>Principal ellipses</option>
+                        <option value="octant">Octant (classic ORTEP)</option>
+                        <option value="axes">Principal axes</option>
+                        <option value="outline">Outline only (no inner lines)</option>
+                      </select>
+                    </label>
+
+                    <label class="checkbox-row ortep-checkbox-row">
+                      <input id="ortep-opt-show-backfaces" type="checkbox">
+                      Show ORTEP backfaces
+                    </label>
+
+                    <label class="checkbox-row ortep-checkbox-row">
+                      <input id="ortep-opt-inner-lines-c" type="checkbox">
+                      Inner lines on C atoms
+                    </label>
+
+                    <label class="checkbox-row ortep-checkbox-row">
+                      <input id="ortep-opt-carbon-balls" type="checkbox">
+                      Draw C and H as balls
+                    </label>
+                  </div>
+
+                  <label class="checkbox-row ortep-checkbox-row ortep-balls-only" hidden>
+                    <input id="ortep-opt-ball-lines" type="checkbox">
+                    Principal circles on balls (not C, H)
+                  </label>
+
+                  <div class="ortep-balls-only ortep-slider-control" hidden>
+                    <div class="ortep-slider-meta">
+                      <label for="ortep-input-ball-scale">Ball size</label>
+                      <span id="ortep-ball-scale-value" class="ortep-slider-value">1.00×</span>
+                    </div>
+                    <input id="ortep-input-ball-scale" type="range" value="1" min="0.3" max="2" step="0.05">
+                  </div>
 
                   <details class="ortep-color-editor-wrap">
-                    <summary>Edit element colours</summary>
-                    <div id="ortep-color-editor" class="ortep-color-editor hint">Load a CIF to edit element colours.</div>
+                    <summary id="ortep-color-editor-summary">Edit element colors</summary>
+                    <div id="ortep-color-editor" class="ortep-color-editor hint">Load a CIF to edit element colors.</div>
                     <div class="table-toolbar ortep-color-toolbar">
-                      <button id="ortep-btn-reset-colors" type="button">Reset colour overrides</button>
+                      <button id="ortep-btn-reset-colors" type="button">Reset element overrides</button>
                     </div>
                   </details>
+
+                  <label class="checkbox-row ortep-checkbox-row">
+                    <input id="ortep-opt-two-colored-bonds" type="checkbox" checked>
+                    Two-colored bonds
+                  </label>
+
+                  <div class="ortep-bond-color-row">
+                    <span>One-color bonds</span>
+                    <input id="ortep-input-bond-color" type="color" value="#111111" aria-label="Color of one-color bonds">
+                    <button id="ortep-btn-bond-color-auto" type="button" class="ortep-color-reset" title="Back to automatic (black on white, light on dark)">Auto</button>
+                  </div>
+
+                  <label>
+                    Metal–ligand bonds
+                    <select id="ortep-select-metal-bonds">
+                      <option value="same" selected>Like other bonds</option>
+                      <option value="color">Own color</option>
+                      <option value="dashed">Own color, dashed</option>
+                    </select>
+                  </label>
+
+                  <div class="ortep-bond-color-row" id="ortep-metal-bond-color-row" hidden>
+                    <span>Metal–ligand bond color</span>
+                    <input id="ortep-input-metal-bond-color" type="color" value="#000000" aria-label="Color of metal–ligand bonds">
+                  </div>
 
                   <label class="checkbox-row ortep-checkbox-row">
                     <input id="ortep-opt-fixed-drawing-scale" type="checkbox">
@@ -719,11 +820,6 @@
                     </label>
 
                     <label class="checkbox-row ortep-checkbox-row">
-                      <input id="ortep-opt-two-colored-bonds" type="checkbox" checked>
-                      Two-colored bonds
-                    </label>
-
-                    <label class="checkbox-row ortep-checkbox-row">
                       <input id="ortep-opt-bond-shadows" type="checkbox" checked>
                       Bond shadows
                     </label>
@@ -764,7 +860,7 @@
                     <button id="ortep-btn-delete-profile" type="button" disabled>Delete profile</button>
                   </div>
                   <p class="hint ortep-settings-hint">
-                    A profile stores Probability, Display and Options (colours, fill, ellipsoid style).
+                    A profile stores Probability, Display and Options (atom model, colors, radii, fill, ellipsoid style).
                     The current settings and your profiles are saved automatically in this browser;
                     export/import includes your profiles.
                   </p>
@@ -782,6 +878,25 @@
                 <button id="ortep-btn-use-as-figure" type="button" disabled>Use as Figure in Preview</button>
                 <button id="ortep-btn-remove-figure" type="button" disabled>Remove Figure from Preview</button>
               </div>
+
+              <label class="ortep-png-scale-row">
+                <span>Background</span>
+                <select id="ortep-select-plot-background" title="Background of the plot and of the exported SVG/PNG">
+                  <option value="auto" selected>Auto (app theme)</option>
+                  <option value="white">White</option>
+                  <option value="dark">Dark</option>
+                </select>
+              </label>
+
+              <label class="ortep-png-scale-row">
+                <span>PNG resolution</span>
+                <select id="ortep-select-png-scale">
+                  <option value="1">1×</option>
+                  <option value="2">2×</option>
+                  <option value="3" selected>3×</option>
+                  <option value="4">4×</option>
+                </select>
+              </label>
 
               <div class="table-toolbar ortep-download-toolbar">
                 <div class="ortep-download-pair">

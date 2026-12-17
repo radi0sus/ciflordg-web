@@ -187,13 +187,70 @@
       ortep.options.plotBackground = "auto";
     }
 
+    if (ATOM_MODELS.indexOf(ortep.options.atomModel) < 0) {
+      ortep.options.atomModel = "ellipsoids";
+    }
+
+    if (typeof ortep.options.ballScale !== "number") {
+      ortep.options.ballScale = 1;
+    }
+
+    if (!ortep.options.radiusOverrides || typeof ortep.options.radiusOverrides !== "object") {
+      ortep.options.radiusOverrides = {};
+    }
+
+    if ([1, 2, 3, 4].indexOf(ortep.options.pngScale) < 0) {
+      ortep.options.pngScale = 3;
+    }
+
+    if (typeof ortep.options.lightX !== "number" || typeof ortep.options.lightY !== "number") {
+      ortep.options.lightX = -0.51;
+      ortep.options.lightY = -0.66;
+    }
+
+    if (typeof ortep.options.shadingStrength !== "number") {
+      ortep.options.shadingStrength = 1;
+    }
+
+    if (typeof ortep.options.reflectance !== "number") {
+      ortep.options.reflectance = 1;
+    }
+
+    if (typeof ortep.options.carbonAsBalls !== "boolean") {
+      ortep.options.carbonAsBalls = false;
+    }
+
+    if (typeof ortep.options.ballLines !== "boolean") {
+      ortep.options.ballLines = false;
+    }
+
+    if (["element", "ink"].indexOf(ortep.options.lineColorMode) < 0) {
+      ortep.options.lineColorMode = "element";
+    }
+
+    if (["element", "ink"].indexOf(ortep.options.labelColorMode) < 0) {
+      ortep.options.labelColorMode = "element";
+    }
+
+    if (typeof ortep.options.bondColorCustom !== "string") {
+      ortep.options.bondColorCustom = "";
+    }
+
+    if (["same", "color", "dashed"].indexOf(ortep.options.metalBondMode) < 0) {
+      ortep.options.metalBondMode = "same";
+    }
+
+    if (typeof ortep.options.metalBondColor !== "string") {
+      ortep.options.metalBondColor = "#000000";
+    }
+
     return ortep;
   }
 
   /* -------------------------------------------------
      Persistent ORTEP settings (localStorage, JSON export/import)
 
-     Covers Probability, Display and Options, plus element colours
+     Covers Probability, Display and Options, plus element colors
      and atom fill. Fragment choice, expansion limits and manual
      overrides are structure-specific and not stored.
      ------------------------------------------------- */
@@ -202,6 +259,7 @@
   var FILL_MODES = ["light", "solid", "shaded", "toon", "toonLight"];
   var ELLIPSOID_STYLES = ["principal", "octant", "axes", "outline"];
   var PLOT_BACKGROUNDS = ["auto", "white", "dark"];
+  var ATOM_MODELS = ["ellipsoids", "balls"];
   var PROFILES_STORAGE_KEY = "ciflordg.ortep.profiles.v1";
 
   /* Built-in style profiles: partial settings applied on top of the defaults. */
@@ -221,21 +279,66 @@
         bondShadows: false
       }
     },
-    colour3d: {
-      name: "Colour 3D (Jmol, shaded)",
+    color3d: {
+      name: "Color 3D (Jmol, shaded)",
       settings: {
         colorScheme: "jmol",
         fillMode: "shaded",
         ellipsoidStyle: "outline"
       }
     },
-    colourOctant: {
-      name: "Colour octant (XtalContacts)",
+    colorOctant: {
+      name: "Color octant (XtalContacts)",
       settings: {
         colorScheme: "xtalcontacts",
         fillMode: "solid",
         ellipsoidStyle: "octant",
         innerLinesOnCarbon: true
+      }
+    },
+    sdStandard: {
+      name: "sd-standard",
+      settings: {
+        atomModel: "balls",
+        colorScheme: "sdstandard",
+        fillMode: "solid",
+        ballLines: true,
+        lineColorMode: "ink",
+        labelColorMode: "ink",
+        ortepLineScale: 1.2,
+        twoColoredBonds: false,
+        bondWidthA: 0.09,
+        bondShadows: false,
+        labelFontSize: 20,
+        showHydrogen: false,
+        showHeteroatomHydrogen: false
+      }
+    },
+    fmPresentation: {
+      name: "fm-presentation",
+      settings: {
+        atomModel: "balls",
+        colorScheme: "fmpresentation",
+        fillMode: "shaded",
+        bondWidthA: 0.1,
+        twoColoredBonds: false,
+        bondColorCustom: "#808080",
+        metalBondMode: "color",
+        metalBondColor: "#000000",
+        bondShadows: false,
+        showLabels: false,
+        showHydrogen: false,
+        showHeteroatomHydrogen: false
+      }
+    },
+    ballStick: {
+      name: "Ball & stick (3D)",
+      settings: {
+        atomModel: "balls",
+        colorScheme: "jmol",
+        fillMode: "shaded",
+        bondWidthA: 0.12,
+        bondShadows: false
       }
     },
     cartoon: {
@@ -292,6 +395,21 @@
     ellipsoidStyle: { type: "choice", values: ELLIPSOID_STYLES, fallback: "principal" },
     innerLinesOnCarbon: { type: "boolean", fallback: false },
     plotBackground: { type: "choice", values: PLOT_BACKGROUNDS, fallback: "auto" },
+    atomModel: { type: "choice", values: ATOM_MODELS, fallback: "ellipsoids" },
+    ballScale: { type: "number", min: 0.3, max: 2, fallback: 1 },
+    radiusOverrides: { type: "radii", fallback: {} },
+    pngScale: { type: "choice", values: [1, 2, 3, 4], fallback: 3 },
+    carbonAsBalls: { type: "boolean", fallback: false },
+    ballLines: { type: "boolean", fallback: false },
+    lineColorMode: { type: "choice", values: ["element", "ink"], fallback: "element" },
+    labelColorMode: { type: "choice", values: ["element", "ink"], fallback: "element" },
+    lightX: { type: "number", min: -1, max: 1, fallback: -0.51 },
+    lightY: { type: "number", min: -1, max: 1, fallback: -0.66 },
+    shadingStrength: { type: "number", min: 0, max: 1.5, fallback: 1 },
+    reflectance: { type: "number", min: 0, max: 1.5, fallback: 1 },
+    bondColorCustom: { type: "hexOrEmpty", fallback: "" },
+    metalBondMode: { type: "choice", values: ["same", "color", "dashed"], fallback: "same" },
+    metalBondColor: { type: "hex", fallback: "#000000" },
     colorOverrides: { type: "colors", fallback: {} }
   };
 
@@ -324,6 +442,34 @@
       var schemes = CIFLord.Elements && CIFLord.Elements.colorSchemes || {};
 
       return typeof value === "string" && schemes[value] ? value : undefined;
+    }
+
+    if (spec.type === "hex" || spec.type === "hexOrEmpty") {
+      if (spec.type === "hexOrEmpty" && value === "") {
+        return "";
+      }
+
+      return /^#[0-9a-fA-F]{6}$/.test(String(value)) ? String(value).toLowerCase() : undefined;
+    }
+
+    if (spec.type === "radii") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return undefined;
+      }
+
+      var radii = {};
+
+      Object.keys(value).forEach(function (el) {
+        var name = String(el).replace(/[^A-Za-z]/g, "");
+        var r = Number(value[el]);
+
+        if (name && name.length <= 3 && isFinite(r) && r >= 0.05 && r <= 2) {
+          name = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+          radii[name] = Math.round(r * 1000) / 1000;
+        }
+      });
+
+      return radii;
     }
 
     if (spec.type === "colors") {
@@ -361,6 +507,16 @@
     */
     if (raw.bondWidthA === undefined && isFinite(Number(raw.bondWidth))) {
       raw = Object.assign({}, raw, { bondWidthA: Number(raw.bondWidth) / 90 });
+    }
+
+    /* Migration: the light used to be an angle on the rim (lightAngle, degrees). */
+    if (raw.lightX === undefined && isFinite(Number(raw.lightAngle))) {
+      var oldAngle = Number(raw.lightAngle) * Math.PI / 180;
+
+      raw = Object.assign({}, raw, {
+        lightX: Math.round(0.834 * Math.cos(oldAngle) * 100) / 100,
+        lightY: Math.round(-0.834 * Math.sin(oldAngle) * 100) / 100
+      });
     }
 
     Object.keys(SETTINGS_SPEC).forEach(function (key) {
@@ -531,9 +687,264 @@
     return darkSchemeQuery && darkSchemeQuery.matches ? "dark" : "white";
   }
 
+  var LIGHT_DIRECTION_NAMES = ["right", "upper right", "top", "upper left", "left", "lower left", "bottom", "lower right"];
+  var DEFAULT_LIGHT = { x: -0.51, y: -0.66 };
+
+  function lightPositionText(x, y) {
+    var r = Math.sqrt(x * x + y * y);
+
+    if (r < 0.15) {
+      return "front";
+    }
+
+    var angle = Math.atan2(-y, x) * 180 / Math.PI;
+    var name = LIGHT_DIRECTION_NAMES[Math.round(((angle % 360) + 360) % 360 / 45) % 8];
+
+    if (r > 0.85) {
+      return name + ", from the side";
+    }
+
+    if (r < 0.45) {
+      return name + ", nearly front";
+    }
+
+    return name;
+  }
+
+  function updateLightControls(options) {
+    var box = document.querySelector(".ortep-light-controls");
+
+    if (box) {
+      box.hidden = ["shaded", "toon", "toonLight"].indexOf(options.fillMode) < 0;
+    }
+
+    var positionValue = $("ortep-light-position-value");
+
+    if (positionValue) {
+      positionValue.textContent = lightPositionText(Number(options.lightX) || 0, Number(options.lightY) || 0);
+    }
+
+    var strengthValue = $("ortep-shading-strength-value");
+
+    if (strengthValue) {
+      strengthValue.textContent = Math.round((Number(options.shadingStrength) || 0) * 100) + "%";
+    }
+
+    var reflectanceValue = $("ortep-reflectance-value");
+
+    if (reflectanceValue) {
+      reflectanceValue.textContent = Math.round((Number(options.reflectance) || 0) * 100) + "%";
+    }
+
+    updateLightBall(options);
+  }
+
+  /*
+    Light ball preview: the same highlight geometry as the 3D shaded atoms
+    (see ortep-svg.js); the yellow marker sits where the light is placed.
+  */
+  function updateLightBall(options) {
+    var ball = $("ortep-light-ball");
+
+    if (!ball || !CIFLord.Elements || !CIFLord.Elements.mixHex) {
+      return;
+    }
+
+    var lx = Number(options.lightX) || 0;
+    var ly = Number(options.lightY) || 0;
+    var base = "#8f98a2";
+    var gradient = $("ortep-light-ball-gradient");
+
+    if (gradient) {
+      gradient.setAttribute("cx", (0.5 + 0.2 * lx).toFixed(3));
+      gradient.setAttribute("cy", (0.5 + 0.2 * ly).toFixed(3));
+      gradient.setAttribute("fx", (0.5 + 0.35 * lx).toFixed(3));
+      gradient.setAttribute("fy", (0.5 + 0.35 * ly).toFixed(3));
+
+      /* Same smooth profile as the 3D shaded atoms. */
+      var stops = CIFLord.OrtepSvg && CIFLord.OrtepSvg.sphereGradientStops
+        ? CIFLord.OrtepSvg.sphereGradientStops(
+            base,
+            Math.max(0, Number(options.shadingStrength)),
+            Math.max(0, Number(options.reflectance))
+          )
+        : [];
+
+      gradient.innerHTML = stops.map(function (s) {
+        return "<stop offset=\"" + s.offset.toFixed(3) + "\" stop-color=\"" + s.color + "\"/>";
+      }).join("");
+    }
+
+    var marker = $("ortep-light-ball-marker");
+
+    if (marker) {
+      marker.setAttribute("cx", (32 + 28 * lx).toFixed(2));
+      marker.setAttribute("cy", (32 + 28 * ly).toFixed(2));
+    }
+  }
+
+  /* Set the light position (clamped to the unit disk) and redraw. */
+  function setLightPosition(state, x, y, onChange) {
+    var r = Math.sqrt(x * x + y * y);
+
+    if (r > 1) {
+      x /= r;
+      y /= r;
+    }
+
+    var options = ensureState(state).options;
+
+    options.lightX = Math.round(x * 100) / 100;
+    options.lightY = Math.round(y * 100) / 100;
+
+    updateLightControls(options);
+
+    if (typeof onChange === "function") {
+      onChange();
+    }
+  }
+
+  function bindLightBall(state, onChange) {
+    var ball = $("ortep-light-ball");
+
+    if (!ball) {
+      return;
+    }
+
+    var dragging = false;
+
+    function placeFromEvent(event) {
+      var rect = ball.getBoundingClientRect();
+      var radius = rect.width * 28 / 64;
+      var x = (event.clientX - (rect.left + rect.width / 2)) / radius;
+      var y = (event.clientY - (rect.top + rect.height / 2)) / radius;
+
+      setLightPosition(state, x, y, onChange);
+    }
+
+    ball.addEventListener("pointerdown", function (event) {
+      dragging = true;
+      ball.setPointerCapture(event.pointerId);
+      ball.focus();
+      placeFromEvent(event);
+      event.preventDefault();
+    });
+
+    ball.addEventListener("pointermove", function (event) {
+      if (dragging) {
+        placeFromEvent(event);
+      }
+    });
+
+    ["pointerup", "pointercancel"].forEach(function (type) {
+      ball.addEventListener(type, function () {
+        dragging = false;
+      });
+    });
+
+    ball.addEventListener("dblclick", function () {
+      setLightPosition(state, DEFAULT_LIGHT.x, DEFAULT_LIGHT.y, onChange);
+    });
+
+    ball.addEventListener("keydown", function (event) {
+      var options = ensureState(state).options;
+      var step = event.shiftKey ? 0.2 : 0.05;
+      var x = Number(options.lightX) || 0;
+      var y = Number(options.lightY) || 0;
+
+      if (event.key === "ArrowLeft") {
+        x -= step;
+      } else if (event.key === "ArrowRight") {
+        x += step;
+      } else if (event.key === "ArrowUp") {
+        y -= step;
+      } else if (event.key === "ArrowDown") {
+        y += step;
+      } else if (event.key === "Home") {
+        x = DEFAULT_LIGHT.x;
+        y = DEFAULT_LIGHT.y;
+      } else {
+        return;
+      }
+
+      setLightPosition(state, x, y, onChange);
+      event.preventDefault();
+    });
+  }
+
+  function updateBondColorControls(options) {
+    var metalRow = $("ortep-metal-bond-color-row");
+
+    if (metalRow) {
+      metalRow.hidden = options.metalBondMode === "same";
+    }
+
+    var bondInput = $("ortep-input-bond-color");
+    var bondRow = bondInput ? bondInput.closest(".ortep-bond-color-row") : null;
+    var autoButton = $("ortep-btn-bond-color-auto");
+
+    if (bondRow) {
+      bondRow.classList.toggle("is-auto", !options.bondColorCustom);
+
+      /* The one-color setting only applies when two-colored bonds are off. */
+      bondRow.classList.toggle("is-disabled", options.twoColoredBonds !== false);
+      bondRow.title = options.twoColoredBonds !== false
+        ? "Applies when two-colored bonds are off"
+        : "";
+    }
+
+    if (bondInput) {
+      bondInput.disabled = options.twoColoredBonds !== false;
+    }
+
+    if (autoButton) {
+      autoButton.hidden = !options.bondColorCustom;
+    }
+  }
+
+  /* Show the resulting pixel size next to each PNG resolution option. */
+  function updatePngScaleLabels(ortep) {
+    var select = $("ortep-select-png-scale");
+
+    if (!select) {
+      return;
+    }
+
+    var size = ortep && ortep.liveSvg ? svgSize(ortep.liveSvg) : { width: 1100, height: 800 };
+
+    Array.prototype.forEach.call(select.options, function (option) {
+      var k = Number(option.value);
+
+      option.textContent = k + "× (" +
+        Math.round(size.width * k) + " × " + Math.round(size.height * k) + " px)";
+    });
+  }
+
+  function updateAtomModelVisibility(options) {
+    var balls = options.atomModel === "balls";
+
+    Array.prototype.forEach.call(document.querySelectorAll(".ortep-ellipsoid-only"), function (el) {
+      el.hidden = balls;
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll(".ortep-balls-only"), function (el) {
+      el.hidden = !balls;
+    });
+
+    var value = $("ortep-ball-scale-value");
+
+    if (value) {
+      value.textContent = Number(options.ballScale || 1).toFixed(2) + "×";
+    }
+  }
+
   function applyColorSettings(options) {
     if (CIFLord.Elements && CIFLord.Elements.setColorScheme) {
       CIFLord.Elements.setColorScheme(options.colorScheme, options.colorOverrides);
+    }
+
+    if (CIFLord.Elements && CIFLord.Elements.setBallRadii) {
+      CIFLord.Elements.setBallRadii(options.radiusOverrides);
     }
   }
 
@@ -567,40 +978,89 @@
       seen[el] = true;
     });
 
+    Object.keys(ortep.options.radiusOverrides || {}).forEach(function (el) {
+      seen[el] = true;
+    });
+
     return Object.keys(seen).sort(function (a, b) {
       return atomicNumber(b) - atomicNumber(a) || (a < b ? -1 : 1);
     });
   }
 
-  function renderColorEditor(state) {
+  /*
+    The element editor is only rebuilt when its content changes. Rebuilding
+    it on every redraw (slider moves, rotation frames) replaced the inputs
+    while the user was typing a radius or had the color picker open, and
+    the edit was lost.
+  */
+  var lastColorEditorSignature = null;
+
+  function colorEditorSignature(state) {
+    var options = ensureState(state).options;
+
+    return JSON.stringify([
+      colorEditorElements(state),
+      options.colorScheme,
+      options.colorOverrides || {},
+      options.radiusOverrides || {},
+      options.atomModel,
+      options.carbonAsBalls
+    ]);
+  }
+
+  function renderColorEditor(state, force) {
     var box = $("ortep-color-editor");
 
     if (!box) {
       return;
     }
 
-    var ortep = ensureState(state);
-    var elements = colorEditorElements(state);
-    var overrides = ortep.options.colorOverrides || {};
+    var signature = colorEditorSignature(state);
 
-    if (!elements.length) {
-      box.className = "ortep-color-editor hint";
-      box.innerHTML = "Load a CIF to edit element colours.";
+    if (!force && signature === lastColorEditorSignature) {
       return;
     }
 
-    box.className = "ortep-color-editor";
+    lastColorEditorSignature = signature;
+
+    var ortep = ensureState(state);
+
+    /* Scheme radii and colors must be active before default values are shown. */
+    applyColorSettings(ortep.options);
+    var elements = colorEditorElements(state);
+    var overrides = ortep.options.colorOverrides || {};
+    var radiusOverrides = ortep.options.radiusOverrides || {};
+    var withRadius = ortep.options.atomModel === "balls" || ortep.options.carbonAsBalls === true;
+    var summary = $("ortep-color-editor-summary");
+
+    if (summary) {
+      summary.textContent = withRadius ? "Edit element colors & radii" : "Edit element colors";
+    }
+
+    if (!elements.length) {
+      box.className = "ortep-color-editor hint";
+      box.innerHTML = "Load a CIF to edit element colors.";
+      return;
+    }
+
+    box.className = "ortep-color-editor" + (withRadius ? " with-radius" : "");
     box.innerHTML = elements.map(function (el) {
       var isOverride = !!overrides[el];
+      var isRadiusOverride = withRadius && !!radiusOverrides[el];
       var color = isOverride
         ? overrides[el]
         : CIFLord.Elements.baseColorForElement(el, ortep.options.colorScheme);
+      var radius = radiusOverrides[el] || CIFLord.Elements.schemeBallRadius(el);
 
-      return "<div class=\"ortep-color-row" + (isOverride ? " is-override" : "") + "\">" +
-        "<input type=\"color\" data-ortep-color-el=\"" + escapeHtml(el) + "\" value=\"" + escapeHtml(color) + "\" aria-label=\"Colour of " + escapeHtml(el) + "\">" +
+      return "<div class=\"ortep-color-row" + (isOverride ? " is-override" : "") + (isRadiusOverride ? " is-radius-override" : "") + "\">" +
+        "<input type=\"color\" data-ortep-color-el=\"" + escapeHtml(el) + "\" value=\"" + escapeHtml(color) + "\" aria-label=\"Color of " + escapeHtml(el) + "\">" +
         "<span class=\"ortep-color-el\">" + escapeHtml(el) + "</span>" +
         "<span class=\"ortep-color-hex\">" + escapeHtml(color) + "</span>" +
-        "<button type=\"button\" class=\"ortep-color-reset\" data-ortep-color-reset=\"" + escapeHtml(el) + "\" title=\"Back to scheme colour\"" + (isOverride ? "" : " hidden") + ">↺</button>" +
+        (withRadius
+          ? "<input type=\"number\" class=\"ortep-radius-input\" data-ortep-radius-el=\"" + escapeHtml(el) + "\" value=\"" + Number(radius).toFixed(2) + "\" min=\"0.05\" max=\"2\" step=\"0.01\" aria-label=\"Ball radius of " + escapeHtml(el) + " in Å\" title=\"Ball radius (Å); default " + Number(CIFLord.Elements.schemeBallRadius(el)).toFixed(2) + " Å\">" +
+            "<span class=\"ortep-radius-unit\">Å</span>"
+          : "") +
+        "<button type=\"button\" class=\"ortep-color-reset\" data-ortep-color-reset=\"" + escapeHtml(el) + "\" title=\"Back to scheme color" + (withRadius ? " and default radius" : "") + "\"" + (isOverride || isRadiusOverride ? "" : " hidden") + ">↺</button>" +
       "</div>";
     }).join("");
   }
@@ -1060,6 +1520,22 @@
     setValue("ortep-select-fill-mode", options.fillMode);
     setValue("ortep-select-ellipsoid-style", options.ellipsoidStyle);
     setValue("ortep-select-plot-background", options.plotBackground);
+    setValue("ortep-select-atom-model", options.atomModel);
+    setValue("ortep-select-png-scale", options.pngScale);
+    setValue("ortep-select-line-color", options.lineColorMode);
+    setValue("ortep-select-label-color", options.labelColorMode);
+    setChecked("ortep-opt-carbon-balls", options.carbonAsBalls);
+    setChecked("ortep-opt-ball-lines", options.ballLines);
+    setValue("ortep-input-shading-strength", options.shadingStrength);
+    setValue("ortep-input-reflectance", options.reflectance);
+    updateLightControls(options);
+    setValue("ortep-select-metal-bonds", options.metalBondMode);
+    setValue("ortep-input-metal-bond-color", options.metalBondColor);
+    setValue("ortep-input-bond-color", options.bondColorCustom || "#111111");
+    updateBondColorControls(options);
+    updatePngScaleLabels(ortep);
+    setValue("ortep-input-ball-scale", options.ballScale);
+    updateAtomModelVisibility(options);
     setChecked("ortep-opt-inner-lines-c", options.innerLinesOnCarbon);
     renderColorEditor(state);
 
@@ -1144,6 +1620,59 @@
     if (ellipsoidSelect && ELLIPSOID_STYLES.indexOf(ellipsoidSelect.value) >= 0) {
       options.ellipsoidStyle = ellipsoidSelect.value;
     }
+
+    options.shadingStrength = numericControlValue("ortep-input-shading-strength", 1);
+    options.reflectance = numericControlValue("ortep-input-reflectance", 1);
+
+    var lineColorSelect = $("ortep-select-line-color");
+
+    if (lineColorSelect && ["element", "ink"].indexOf(lineColorSelect.value) >= 0) {
+      options.lineColorMode = lineColorSelect.value;
+    }
+
+    var labelColorSelect = $("ortep-select-label-color");
+
+    if (labelColorSelect && ["element", "ink"].indexOf(labelColorSelect.value) >= 0) {
+      options.labelColorMode = labelColorSelect.value;
+    }
+
+    var ballLinesInput = $("ortep-opt-ball-lines");
+
+    if (ballLinesInput) {
+      options.ballLines = ballLinesInput.checked;
+    }
+
+    var carbonBalls = $("ortep-opt-carbon-balls");
+
+    if (carbonBalls) {
+      options.carbonAsBalls = carbonBalls.checked;
+    }
+
+    var metalBondSelect = $("ortep-select-metal-bonds");
+
+    if (metalBondSelect && ["same", "color", "dashed"].indexOf(metalBondSelect.value) >= 0) {
+      options.metalBondMode = metalBondSelect.value;
+    }
+
+    var metalBondColorInput = $("ortep-input-metal-bond-color");
+
+    if (metalBondColorInput && /^#[0-9a-fA-F]{6}$/.test(metalBondColorInput.value)) {
+      options.metalBondColor = metalBondColorInput.value.toLowerCase();
+    }
+
+    var pngScaleSelect = $("ortep-select-png-scale");
+
+    if (pngScaleSelect && [1, 2, 3, 4].indexOf(Number(pngScaleSelect.value)) >= 0) {
+      options.pngScale = Number(pngScaleSelect.value);
+    }
+
+    var atomModelSelect = $("ortep-select-atom-model");
+
+    if (atomModelSelect && ATOM_MODELS.indexOf(atomModelSelect.value) >= 0) {
+      options.atomModel = atomModelSelect.value;
+    }
+
+    options.ballScale = numericControlValue("ortep-input-ball-scale", 1);
 
     var plotBackgroundSelect = $("ortep-select-plot-background");
 
@@ -2074,6 +2603,19 @@
     var svg = CIFLord.OrtepSvg.makeSvg(ortep.fragment, {
       fillMode: ortep.options.fillMode,
       plotBackground: effectivePlotBackground(ortep.options),
+      bondColorCustom: ortep.options.bondColorCustom,
+      carbonAsBalls: ortep.options.carbonAsBalls,
+      ballLines: ortep.options.ballLines,
+      lineColorMode: ortep.options.lineColorMode,
+      labelColorMode: ortep.options.labelColorMode,
+      lightX: ortep.options.lightX,
+      lightY: ortep.options.lightY,
+      shadingStrength: ortep.options.shadingStrength,
+      reflectance: ortep.options.reflectance,
+      metalBondMode: ortep.options.metalBondMode,
+      metalBondColor: ortep.options.metalBondColor,
+      atomModel: ortep.options.atomModel,
+      ballScale: ortep.options.ballScale,
       ellipsoidStyle: ortep.options.ellipsoidStyle,
       innerLinesOnCarbon: ortep.options.innerLinesOnCarbon,
       width: 1100,
@@ -2599,8 +3141,8 @@
 
     /*
       Browser canvas PNG export does not reliably embed DPI metadata.
-      We therefore export a 300-dpi-equivalent pixel size using the
-      CSS pixel reference of 96 dpi.
+      The pixel size is set via the CSS pixel reference of 96 dpi:
+      dpi = 96 × the chosen PNG resolution factor (1×–4×).
     */
     var scale = dpi / 96;
     var size = svgSize(svgText);
@@ -2746,7 +3288,9 @@
     }
   }
 
-  function copyPngFromSvg(svgText, button) {
+  function copyPngFromSvg(svgText, button, pngDpi) {
+    pngDpi = pngDpi || 288;
+
     if (!navigator.clipboard || !navigator.clipboard.write || !window.ClipboardItem) {
       alert("Copy PNG is not supported by this browser or context.");
       return;
@@ -2764,7 +3308,7 @@
         click/user gesture. Therefore the PNG Blob is provided as a Promise
         to ClipboardItem instead of waiting for canvas.toBlob first.
       */
-      var pngBlobPromise = svgToPngBlobPromise(svgText, 300);
+      var pngBlobPromise = svgToPngBlobPromise(svgText, pngDpi);
 
       var item = new ClipboardItem({
         "image/png": pngBlobPromise
@@ -2814,6 +3358,9 @@
     var previousAddH = ortep.options.addMissingHydrogenAtoms;
     var merged = defaultSettings();
 
+    /* The PNG resolution is an export preference: profiles without it keep the current one. */
+    merged.pngScale = ortep.options.pngScale || merged.pngScale;
+
     applySettingsToOptions(merged, settings);
     applySettingsToOptions(ortep.options, merged);
 
@@ -2859,7 +3406,89 @@
       }
     }
 
-    ["ortep-select-color-scheme", "ortep-select-fill-mode", "ortep-select-ellipsoid-style", "ortep-opt-inner-lines-c", "ortep-select-plot-background"].forEach(function (id) {
+    var bondColorInput = $("ortep-input-bond-color");
+
+    if (bondColorInput) {
+      bondColorInput.addEventListener("input", function () {
+        var opts = ensureState(state).options;
+
+        opts.bondColorCustom = String(bondColorInput.value).toLowerCase();
+        updateBondColorControls(opts);
+        scheduleSaveSettings(state);
+        queueRender();
+      });
+    }
+
+    var bondColorAuto = $("ortep-btn-bond-color-auto");
+
+    if (bondColorAuto) {
+      bondColorAuto.addEventListener("click", function () {
+        var opts = ensureState(state).options;
+
+        opts.bondColorCustom = "";
+
+        if (bondColorInput) {
+          bondColorInput.value = "#111111";
+        }
+
+        updateBondColorControls(opts);
+        scheduleSaveSettings(state);
+        queueRender();
+      });
+    }
+
+    bindLightBall(state, function () {
+      scheduleSaveSettings(state);
+      queueRender();
+    });
+
+    ["ortep-input-shading-strength", "ortep-input-reflectance"].forEach(function (id) {
+      var el = $(id);
+
+      if (!el) {
+        return;
+      }
+
+      el.addEventListener("input", function () {
+        readControlsToState(state);
+        updateLightControls(ensureState(state).options);
+        queueRender();
+      });
+    });
+
+    ["ortep-select-metal-bonds", "ortep-input-metal-bond-color"].forEach(function (id) {
+      var el = $(id);
+
+      if (!el) {
+        return;
+      }
+
+      el.addEventListener(el.tagName === "SELECT" ? "change" : "input", function () {
+        readControlsToState(state);
+        updateBondColorControls(ensureState(state).options);
+        queueRender();
+      });
+    });
+
+    var pngScaleSelectBind = $("ortep-select-png-scale");
+
+    if (pngScaleSelectBind) {
+      pngScaleSelectBind.addEventListener("change", function () {
+        readControlsToState(state);
+      });
+    }
+
+    var ballScaleInput = $("ortep-input-ball-scale");
+
+    if (ballScaleInput) {
+      ballScaleInput.addEventListener("input", function () {
+        readControlsToState(state);
+        updateAtomModelVisibility(ensureState(state).options);
+        queueRender();
+      });
+    }
+
+    ["ortep-select-color-scheme", "ortep-select-fill-mode", "ortep-select-ellipsoid-style", "ortep-opt-inner-lines-c", "ortep-select-plot-background", "ortep-select-atom-model", "ortep-select-line-color", "ortep-select-label-color", "ortep-opt-carbon-balls", "ortep-opt-ball-lines"].forEach(function (id) {
       var el = $(id);
 
       if (!el) {
@@ -2878,6 +3507,38 @@
     if (editor) {
       editor.addEventListener("input", function (event) {
         var input = event.target;
+        var radiusEl = input && input.getAttribute && input.getAttribute("data-ortep-radius-el");
+
+        if (radiusEl) {
+          var r = Number(input.value);
+
+          if (!isFinite(r) || r < 0.05 || r > 2) {
+            return;
+          }
+
+          var opts = ensureState(state).options;
+
+          opts.radiusOverrides[radiusEl] = Math.round(r * 1000) / 1000;
+
+          var radiusRow = input.closest(".ortep-color-row");
+
+          if (radiusRow) {
+            radiusRow.classList.add("is-radius-override");
+
+            var radiusReset = radiusRow.querySelector(".ortep-color-reset");
+
+            if (radiusReset) {
+              radiusReset.hidden = false;
+            }
+          }
+
+          /* DOM already updated in place: keep the inputs (and focus). */
+          lastColorEditorSignature = colorEditorSignature(state);
+          scheduleSaveSettings(state);
+          queueRender();
+          return;
+        }
+
         var el = input && input.getAttribute && input.getAttribute("data-ortep-color-el");
 
         if (!el) {
@@ -2905,6 +3566,7 @@
           }
         }
 
+        lastColorEditorSignature = colorEditorSignature(state);
         scheduleSaveSettings(state);
         queueRender();
       });
@@ -2919,6 +3581,10 @@
         var ortep = ensureState(state);
 
         delete ortep.options.colorOverrides[button.getAttribute("data-ortep-color-reset")];
+
+        if (ortep.options.atomModel === "balls") {
+          delete ortep.options.radiusOverrides[button.getAttribute("data-ortep-color-reset")];
+        }
         renderColorEditor(state);
         scheduleSaveSettings(state);
         queueRender();
@@ -2929,7 +3595,10 @@
 
     if (resetColors) {
       resetColors.addEventListener("click", function () {
-        ensureState(state).options.colorOverrides = {};
+        var resetOptions = ensureState(state).options;
+
+        resetOptions.colorOverrides = {};
+        resetOptions.radiusOverrides = {};
         renderColorEditor(state);
         scheduleSaveSettings(state);
         queueRender();
@@ -3028,7 +3697,7 @@
 
     if (resetSettings) {
       resetSettings.addEventListener("click", function () {
-        if (!window.confirm("Reset all ORTEP display settings and element colours to the defaults?")) {
+        if (!window.confirm("Reset all ORTEP display settings and element colors to the defaults?")) {
           return;
         }
 
@@ -3551,7 +4220,7 @@
           return;
         }
 
-        copyPngFromSvg(ortep.liveSvg, copyPngButton);
+        copyPngFromSvg(ortep.liveSvg, copyPngButton, 96 * ortep.options.pngScale);
       });
     }
 
@@ -3566,7 +4235,7 @@
         downloadPngFromSvg(
           ortep.liveSvg,
           currentExportBaseName(state) + ".png",
-          300
+          96 * ortep.options.pngScale
         );
       });
     }
