@@ -636,6 +636,17 @@
 
   var activeRadiusOverrides = {};
 
+  /* Covalent radius (Å, Cordero et al.); 0 for unknown elements. */
+  function covalentRadius(element) {
+    element = normalizeElement(element);
+
+    if (element === "D") {
+      element = "H";
+    }
+
+    return COVALENT_RADII[element] || 0;
+  }
+
   function defaultBallRadius(element) {
     element = normalizeElement(element);
 
@@ -855,6 +866,7 @@
     mixHex: mixHex,
     adaptStyleForDark: adaptStyleForDark,
     defaultBallRadius: defaultBallRadius,
+    covalentRadius: covalentRadius,
     setBallRadii: setBallRadii,
     ballRadiusForElement: ballRadiusForElement,
     schemeBallRadius: schemeBallRadius,

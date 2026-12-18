@@ -199,6 +199,10 @@ The parser currently supports the CIF features needed for the reporting and ORTE
 
 The parser is intentionally lightweight and is not a complete formal CIF validator.
 
+### CIFs without geometry loops (database exports)
+
+Database exports such as CSD/ConQuest files (`data_CSD_CIF_...`) contain only cell, symmetry and atom coordinates, without `_geom_bond` and `_geom_angle` loops and usually without displacement parameters. When a CIF has no `_geom_bond` loop, bonds are calculated on loading from the coordinates: two atoms are bonded when their distance is at most the sum of their covalent radii (Cordero et al., 2008) plus 0.4 Å. All symmetry operations and neighboring cells are searched, so bonds to symmetry-generated atoms receive normal symmetry codes. H–H bonds and bonds between two atoms of the same halogen (e.g. disordered PF6 fluorine positions) are skipped. If the angle loop is missing as well, all angles at atoms with two or more neighbors are generated too. The calculated values carry no standard uncertainties, and a message in the Messages panel states that the geometry was calculated. Fragments, reports, averages, geometry parameters, rings and the ORTEP plot then work as for a complete CIF; without ADPs, atoms are drawn as isotropic spheres (or with the fallback radius).
+
 ## Supported CIF data
 
 The application uses, where available, data such as:

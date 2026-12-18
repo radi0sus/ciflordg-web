@@ -1788,6 +1788,11 @@
   }
 
   function finishLoadingCIF(parsed, file, state, renderAll, loadedBlockLabel) {
+    /* database exports without _geom_bond: calculate bonds and angles */
+    if (CIFLord.BondGenerator) {
+      CIFLord.BondGenerator.ensureGeometry(parsed);
+    }
+
     CIFLord.Core.updateStateFromParsedCIF(state, parsed, file.name);
 
     state.selectionFilter = { element: "all", atom: "all" };
