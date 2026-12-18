@@ -670,6 +670,7 @@
 }
 
 .ortep-section-body .ortep-slider-control[hidden],
+.ortep-seg-row[hidden],
 .ortep-section-body .ortep-balls-only[hidden],
 .ortep-section-body .ortep-ellipsoid-only[hidden] {
   display: none;

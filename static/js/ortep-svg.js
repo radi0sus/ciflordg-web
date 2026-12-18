@@ -3189,6 +3189,120 @@
       return true;
     });
 
+    /*
+      Hapto coordination drawn via the ring centroid.
+
+      options.haptoRings: [{ cg: n, labels: [ring atom labels] }] for planar
+      rings without metal (from the Cg / pi calculation). A metal bonded to
+      >= 3 atoms of one ring copy in this fragment gets a single M-Cg bond
+      to a small centroid dot instead of the individual M-C bonds.
+    */
+    var haptoGroups = [];
+
+    if (options.haptoMode !== "individual" && (options.haptoRings || []).length) {
+      var fragNeighbors = {};
+      var fragAtomByKey = {};
+
+      atoms.forEach(function (atom) {
+        fragAtomByKey[atom.key] = atom;
+        fragNeighbors[atom.key] = [];
+      });
+
+      visibleBonds.forEach(function (bond) {
+        if (fragNeighbors[bond.atom1Key] && fragNeighbors[bond.atom2Key]) {
+          fragNeighbors[bond.atom1Key].push(bond.atom2Key);
+          fragNeighbors[bond.atom2Key].push(bond.atom1Key);
+        }
+      });
+
+      var haptoHidden = {};
+
+      atoms.forEach(function (metal) {
+        if (!isMetalElement(metal.element)) {
+          return;
+        }
+
+        options.haptoRings.forEach(function (ring) {
+          var inRing = {};
+
+          ring.labels.forEach(function (l) {
+            inRing[l] = true;
+          });
+
+          var bondedToMetal = fragNeighbors[metal.key].filter(function (k) {
+            var a = fragAtomByKey[k];
+            return a && inRing[a.label] && !isMetalElement(a.element);
+          });
+
+          if (bondedToMetal.length < 3) {
+            return;
+          }
+
+          /* split into ring copies: connected atoms with ring labels */
+          var assigned = {};
+
+          bondedToMetal.forEach(function (startKey) {
+            if (assigned[startKey]) {
+              return;
+            }
+
+            var component = [];
+            var queue = [startKey];
+            assigned[startKey] = true;
+
+            while (queue.length) {
+              var k = queue.shift();
+              component.push(k);
+
+              fragNeighbors[k].forEach(function (n) {
+                var a = fragAtomByKey[n];
+
+                if (!assigned[n] && a && inRing[a.label] && !isMetalElement(a.element)) {
+                  assigned[n] = true;
+                  queue.push(n);
+                }
+              });
+            }
+
+            var bondedHere = bondedToMetal.filter(function (k2) {
+              return component.indexOf(k2) >= 0;
+            });
+
+            if (bondedHere.length < 3) {
+              return;
+            }
+
+            var c = [0, 0, 0];
+
+            component.forEach(function (k2) {
+              var p = fragAtomByKey[k2].cart;
+              c[0] += p[0] / component.length;
+              c[1] += p[1] / component.length;
+              c[2] += p[2] / component.length;
+            });
+
+            haptoGroups.push({
+              metal: metal,
+              ringAtom: fragAtomByKey[component[0]],
+              cg: ring.cg,
+              cart: c
+            });
+
+            bondedHere.forEach(function (k2) {
+              haptoHidden[metal.key + "|" + k2] = true;
+              haptoHidden[k2 + "|" + metal.key] = true;
+            });
+          });
+        });
+      });
+
+      if (haptoGroups.length) {
+        visibleBonds = visibleBonds.filter(function (bond) {
+          return !haptoHidden[bond.atom1Key + "|" + bond.atom2Key];
+        });
+      }
+    }
+
     var renderFragment = {
       atoms: atoms,
       bonds: visibleBonds,
@@ -3324,6 +3438,27 @@
 
     bondShadowDx *= shadowOffsetScale;
     bondShadowDy *= shadowOffsetScale;
+
+    /*
+      Halo and shadow sizes in Å (sliders), like the bond width:
+      halo = margin on each side of the bond, shadow = offset in x and y
+      (the shadow is wider than the bond by 4/3 of the offset, as before).
+      Small floors keep them visible on very large structures.
+    */
+    var haloAngstrom = Number(options.haloAngstrom);
+    var shadowAngstrom = Number(options.shadowAngstrom);
+
+    if (isFinite(haloAngstrom) && haloAngstrom > 0) {
+      bondHaloWidth = bondWidth + Math.max(1.0, 2 * haloAngstrom * scale);
+    }
+
+    if (isFinite(shadowAngstrom) && shadowAngstrom > 0) {
+      var shadowOffset = Math.max(0.3, shadowAngstrom * scale);
+
+      bondShadowDx = shadowOffset;
+      bondShadowDy = shadowOffset;
+      bondShadowWidth = bondWidth + Math.max(0.4, shadowOffset * 4 / 3);
+    }
 
     /*
       bondAtomGap is a screen-space clipping parameter, not a general style
@@ -3718,7 +3853,8 @@
       var shifted = hull.map(function (p) {
         return (p.x + w * 0.27 * lightX).toFixed(2) + "," + (p.y + h * 0.27 * lightY).toFixed(2);
       }).join(" ");
-      /* Highlight spot toward the light, elongated across the light direction. */
+      /* Highlight spot toward the light, elongated across the light direction;
+         its size follows the "Highlight size" slider (1 = default). */
       var hlX = cx + w * 0.38 * lightX;
       var hlY = cy + h * 0.38 * lightY;
       var hlRot = lightLength > 0.05
@@ -3732,7 +3868,7 @@
           bandSvg +
           (reflectance > 0
             ? "<ellipse cx=\"" + hlX.toFixed(2) + "\" cy=\"" + hlY.toFixed(2) +
-              "\" rx=\"" + (r * 0.16).toFixed(2) + "\" ry=\"" + (r * 0.1).toFixed(2) +
+              "\" rx=\"" + (r * 0.16 * highlightSize).toFixed(2) + "\" ry=\"" + (r * 0.1 * highlightSize).toFixed(2) +
               "\" transform=\"rotate(" + hlRot.toFixed(1) + " " + hlX.toFixed(2) + " " + hlY.toFixed(2) + ")\"" +
               " fill=\"#ffffff\" fill-opacity=\"" + (0.9 * Math.min(1, reflectance)).toFixed(2) + "\"/>"
             : "") +
@@ -5077,6 +5213,85 @@
           bondShadowSvg +
 
           coreBondSvg
+      });
+    });
+
+    /*
+      Metal-Cg bonds and centroid dots (hapto coordination, see above).
+      Styled like the other bonds; metal-ligand settings (own color,
+      dashed) apply, two-colored bonds use metal and ring colors.
+    */
+    haptoGroups.forEach(function (group) {
+      var metal = group.metal;
+      var pM = screenPoint(metal.cart);
+      var pC = screenPoint(group.cart);
+      var start = clipBondEndpointToAtomWithGap(metal, pM, pC, zeroBondGap ? 0 : bondAtomGap);
+      var dx = pC.x - start.x;
+      var dy = pC.y - start.y;
+
+      if (Math.sqrt(dx * dx + dy * dy) < 1.0) {
+        return;
+      }
+
+      var dashed = metalBondMode === "dashed";
+      var dashArray = "";
+
+      if (dashed) {
+        var len = Math.sqrt(dx * dx + dy * dy);
+        var unit = bondWidth * 6.5;
+        var reps = Math.max(3, Math.round(len / unit));
+        var scaleDash = (len / reps) / unit;
+        dashArray = (bondWidth * 3.5 * scaleDash).toFixed(2) + " " + (bondWidth * 3.0 * scaleDash).toFixed(2);
+      }
+
+      var x1 = start.x.toFixed(2);
+      var y1 = start.y.toFixed(2);
+      var x2 = pC.x.toFixed(2);
+      var y2 = pC.y.toFixed(2);
+      var core = "";
+
+      if (metalBondMode !== "same") {
+        core = makeLineSvg(x1, y1, x2, y2,
+          fillMode === "shaded" ? bondStroke(metalBondColor, start.x, start.y, pC.x, pC.y, bondWidth) : metalBondColor,
+          bondWidth, "butt", dashArray);
+      } else if (twoColoredBonds) {
+        var mx = ((start.x + pC.x) / 2).toFixed(2);
+        var my = ((start.y + pC.y) / 2).toFixed(2);
+        var cA = bondCoreColorForAtom(metal);
+        var cB = bondCoreColorForAtom(group.ringAtom);
+
+        core =
+          makeLineSvg(x1, y1, mx, my, bondStroke(cA, start.x, start.y, pC.x, pC.y, bondWidth), bondWidth, "butt", dashArray) +
+          makeLineSvg(mx, my, x2, y2, bondStroke(cB, start.x, start.y, pC.x, pC.y, bondWidth), bondWidth, "butt", dashArray);
+      } else {
+        var mono = customMonoBondColor || bondColor;
+
+        core = makeLineSvg(x1, y1, x2, y2,
+          fillMode === "shaded" ? bondStroke(mono, start.x, start.y, pC.x, pC.y, bondWidth) : mono,
+          bondWidth, "butt", dashArray);
+      }
+
+      var halo = bondHaloWidth > 0 && !zeroBondGap
+        ? makeLineSvg(x1, y1, x2, y2, bondHaloColor, bondHaloWidth, "butt", dashArray)
+        : "";
+
+      drawItems.push({
+        layer: 10,
+        z: (pM.z + pC.z) / 2,
+        svg: halo + core
+      });
+
+      /* centroid: a small dot in the line color, drawn above the ring bonds */
+      var dotR = Math.max(1.6, bondWidth * 0.85);
+      var dotColor = darkPlot ? "#e5e7eb" : "#222222";
+
+      drawItems.push({
+        layer: 10,
+        z: pC.z - 0.001,
+        svg: "<circle cx=\"" + x2 + "\" cy=\"" + y2 + "\" r=\"" + dotR.toFixed(2) +
+          "\" fill=\"" + dotColor + "\"" +
+          (bondHaloWidth > 0 && !zeroBondGap ? " stroke=\"" + bondHaloColor + "\" stroke-width=\"" + (dotR * 0.6).toFixed(2) + "\"" : "") +
+          "/>"
       });
     });
 

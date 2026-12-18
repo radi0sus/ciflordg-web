@@ -21,6 +21,7 @@
         showHBonds: true,
         showGeometry: true,
         showRings: true,
+        showCg: true,
         showDisorder: true,
         showCaption: true,
 

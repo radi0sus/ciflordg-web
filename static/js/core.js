@@ -1510,6 +1510,10 @@
       if (typeof state.reportOptions.showRings !== "boolean") {
         state.reportOptions.showRings = true;
       }
+
+      if (typeof state.reportOptions.showCg !== "boolean") {
+        state.reportOptions.showCg = true;
+      }
       
       if (typeof state.reportOptions.showDisorder !== "boolean") {
         state.reportOptions.showDisorder = true;

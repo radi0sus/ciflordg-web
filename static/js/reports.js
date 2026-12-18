@@ -879,6 +879,11 @@
     );
 
     var disorderRows = disorderRowsForReport(state);
+
+    /* Cg / pi tables (filters of the Cg / pi tab apply) */
+    var cgTables = state.reportOptions.showCg === false || !CIFLord.CgUI
+      ? []
+      : CIFLord.CgUI.reportTables(state);
     
     return {
       dataName: state.dataName || "untitled",
@@ -889,6 +894,7 @@
       addedDistances: separateAdded,
       geometryResults: geometryResults,
       ringResults: ringResults,
+      cgTables: cgTables,
       disorderRows: disorderRows,
       symmetryNotes: symmetryNotes,
       figureSymmetryNotes: figureSymmetryNotes,
@@ -1385,6 +1391,164 @@
     return main + boeyens;
   }
   
+  /*
+    Cg / pi tables (see cg-ui.js): headers are plain text, cells are HTML
+    like the atom labels of the other tables (symmetry symbols as <sup>).
+    Below each table: its symmetry codes, the ring definitions
+    ("Cg1 is the centroid of ...") and a short explanation.
+  */
+  function cgSymmetryNotes(state, table) {
+    return CIFLord.CgUI ? CIFLord.CgUI.symmetryNotes(state, table.symbols) : [];
+  }
+
+  function cgNoteText(state, table) {
+    var defs = CIFLord.CgUI ? CIFLord.CgUI.cgDefinitions(state, table.cgs) : "";
+    return [defs, table.note].filter(Boolean).join(" ");
+  }
+
+  function htmlCgTable(tableNumber, state, table, dataName) {
+    var note = cgNoteText(state, table);
+
+    return (
+      "<h2>Table " + tableNumber + ": " + escapeHtml(table.title) + " for <strong>" +
+        escapeHtml(dataName) +
+        "</strong>.</h2>" +
+      "<table class=\"cg-report-table\">" +
+        "<thead><tr>" +
+          table.headers.map(function (h) {
+            return "<th>" + escapeHtml(h) + "</th>";
+          }).join("") +
+        "</tr></thead>" +
+        "<tbody>" +
+          table.rows.map(function (row) {
+            return "<tr>" + row.map(function (cell, i) {
+              return "<td" + (i > 0 ? " class=\"number\"" : "") + ">" + cell + "</td>";
+            }).join("") + "</tr>";
+          }).join("") +
+        "</tbody>" +
+      "</table>" +
+      htmlSymmetryNotes(cgSymmetryNotes(state, table)) +
+      (note ? "<p class=\"symmetry-note\">" + escapeHtml(note) + "</p>" : "")
+    );
+  }
+
+  function mdCgTable(tableNumber, state, table, dataName) {
+    var out = "## Table " + tableNumber + ": " + table.title + " for **" + dataName + "**.\n\n";
+    var notes = cgSymmetryNotes(state, table);
+    var note = cgNoteText(state, table);
+
+    out += "| " + table.headers.map(markdownCell).join(" | ") + " |\n";
+    out += "|" + table.headers.map(function (h, i) {
+      return i > 0 ? "---:" : "---";
+    }).join("|") + "|\n";
+
+    table.rows.forEach(function (row) {
+      out += "| " + row.map(markdownCell).join(" | ") + " |\n";
+    });
+
+    out += "\n";
+
+    if (notes.length) {
+      out += markdownSymmetrySentence(notes) + "\n\n";
+    }
+
+    if (note) {
+      out += note + "\n\n";
+    }
+
+    return out;
+  }
+
+  function plainCgTable(tableNumber, state, table, dataName) {
+    var out = "";
+    var headers = table.headers.slice();
+    var rows = table.rows.map(function (row) {
+      return row.map(plainInline);
+    });
+    var widths = headers.map(function (h) {
+      return h.length;
+    });
+    var note = cgNoteText(state, table);
+
+    rows.forEach(function (row) {
+      row.forEach(function (cell, i) {
+        widths[i] = Math.max(widths[i], String(cell || "").length);
+      });
+    });
+
+    function rowLine(cells) {
+      return cells.map(function (cell, i) {
+        return padRight(cell, widths[i]);
+      }).join("    ") + "\n";
+    }
+
+    out += plainLine("Table " + tableNumber + ": " + table.title + " for " + dataName + ".");
+    out += rowLine(headers);
+    out += rowLine(widths.map(function (w) {
+      return "-".repeat(w);
+    }));
+
+    rows.forEach(function (row) {
+      out += rowLine(row);
+    });
+
+    out += "\n";
+    out += plainSymmetrySentence(cgSymmetryNotes(state, table));
+
+    if (note) {
+      out += note + "\n\n";
+    }
+
+    return out;
+  }
+
+  function rtfCgRow(cells, bold) {
+    /* first column wider, the others share the rest of 10000 twips */
+    var first = cells.length > 2 ? 2600 : 6000;
+    var step = (10000 - first) / Math.max(1, cells.length - 1);
+    var out = "{\\trowd\\trgaph108\\trql";
+
+    cells.forEach(function (c, i) {
+      out += "\\cellx" + Math.round(i === 0 ? first : first + step * i);
+    });
+
+    cells.forEach(function (cell, i) {
+      out += "\\pard\\intbl" + (i > 0 ? "\\qr" : "") + " \\f0\\fs18 " +
+        (bold ? "{\\b " + cell + "}" : cell) +
+        "\\cell";
+    });
+
+    out += "\\row}\n";
+
+    return out;
+  }
+
+  function rtfCgTable(tableNumber, state, table, dataName) {
+    var out = "";
+    var note = cgNoteText(state, table);
+
+    out += rtfParagraph(
+      "{\\b Table " + tableNumber + ": }" +
+      rtfEscape(table.title + " for ") +
+      "{\\b " + rtfEscape(dataName) + "}."
+    );
+
+    out += rtfCgRow(table.headers.map(rtfEscape), true);
+
+    table.rows.forEach(function (row) {
+      out += rtfCgRow(row.map(rtfInlineFromHtml), false);
+    });
+
+    out += rtfBlankLine();
+    out += rtfSymmetryNotes(cgSymmetryNotes(state, table));
+
+    if (note) {
+      out += rtfParagraph(rtfEscape(note));
+    }
+
+    return out;
+  }
+
   function htmlDisorderTable(tableNumber, rows, dataName) {
     if (!rows || !rows.length) {
       return "";
@@ -1682,6 +1846,7 @@
       "",
       ".geometry-report-table,",
       ".octahedral-report-table,",
+      ".cg-report-table,",
       ".disorder-report-table {",
       "  font-size: 0.86rem;",
       "}",
@@ -1829,6 +1994,10 @@
       // Same reasoning as the Geometry Parameters footnote above.
       html += htmlSymmetryNotes(model.ringSymmetryNotes);
     }
+
+    model.cgTables.forEach(function (table) {
+      html += htmlCgTable(tableNumber++, state, table, model.dataName);
+    });
   
     if (model.disorderRows.length) {
       html += htmlDisorderTable(
@@ -1845,6 +2014,7 @@
       !model.hbonds.length &&
       !model.geometryResults.length &&
       !model.ringResults.length &&
+      !model.cgTables.length &&
       !model.disorderRows.length
     ) {
       html += "<p class=\"hint\">No values selected for the current element/atom selection.</p>";
@@ -2170,6 +2340,10 @@
         out += markdownSymmetrySentence(model.ringSymmetryNotes) + "\n\n";
       }
     }
+
+    model.cgTables.forEach(function (table) {
+      out += mdCgTable(tableNumber++, state, table, model.dataName);
+    });
     
     if (model.disorderRows.length) {
       out += mdDisorderTable(
@@ -2186,6 +2360,7 @@
       !model.hbonds.length &&
       !model.geometryResults.length &&
       !model.ringResults.length &&
+      !model.cgTables.length &&
       !model.disorderRows.length
     ) {
       out += "No values selected for the current element/atom selection.\n\n";
@@ -2710,6 +2885,10 @@
 
       out += plainSymmetrySentence(model.ringSymmetryNotes);
     }
+
+    model.cgTables.forEach(function (table) {
+      out += plainCgTable(tableNumber++, state, table, model.dataName);
+    });
     
     if (model.disorderRows.length) {
       out += plainDisorderTable(
@@ -2726,6 +2905,7 @@
       !model.hbonds.length &&
       !model.geometryResults.length &&
       !model.ringResults.length &&
+      !model.cgTables.length &&
       !model.disorderRows.length
     ) {
       out += "No values selected for the current element/atom selection.\n\n";
@@ -2814,6 +2994,26 @@
     model.bonds.forEach(addItem);
     model.addedDistances.forEach(addItem);
     model.angles.forEach(addItem);
+
+    /* Cg / pi: one row per table row with its main value */
+    model.cgTables.forEach(function (table) {
+      var main = table.key === "metal" ? 2 : 1;
+
+      table.rows.forEach(function (row) {
+        var value = stripHtml(row[main]);
+        var parsed = CIFLord.Core.parseValueWithEsd(value);
+
+        rows.push([
+          csvString(table.title),
+          csvString(plainInline(row[0])),
+          csvString(value),
+          csvString("calculated"),
+          csvNumber(parsed && isFinite(parsed.numericalValue) ? parsed.numericalValue : NaN),
+          "", "", "", "", "", "", ""
+        ]);
+      });
+    });
+
     model.disorderRows.forEach(addDisorder);
   
     return rows.map(function (row) {
@@ -3484,6 +3684,10 @@
 
       body += rtfSymmetryNotes(model.ringSymmetryNotes);
     }    
+
+    model.cgTables.forEach(function (table) {
+      body += rtfCgTable(tableNumber++, state, table, model.dataName);
+    });
 
     if (model.disorderRows.length) {
       body += rtfDisorderTable(

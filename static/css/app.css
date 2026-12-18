@@ -766,17 +766,17 @@ sup {
    only ordinary value tables with table headers = 60:40.
    Geometry report table is excluded because it has many columns. */
 
-.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table) {
+.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table):not(.cg-report-table) {
   table-layout: fixed;
 }
 
-.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table) th:first-child,
-.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table) td:first-child {
+.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table):not(.cg-report-table) th:first-child,
+.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table):not(.cg-report-table) td:first-child {
   width: 60%;
 }
 
-.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table) th:nth-child(2),
-.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table) td:nth-child(2) {
+.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table):not(.cg-report-table) th:nth-child(2),
+.report-preview table:has(thead):not(.geometry-report-table):not(.disorder-report-table):not(.hbond-report-table):not(.ring-report-table):not(.ring-boeyens-table):not(.octahedral-report-table):not(.cg-report-table) td:nth-child(2) {
   width: 40%;
 }
 
@@ -1188,8 +1188,19 @@ sup {
 .disorder-table .number,
 .report-preview table.geometry-report-table .number,
 .report-preview table.disorder-report-table .number,
-.report-preview table.hbond-report-table .number {
+.report-preview table.hbond-report-table .number,
+.report-preview table.cg-report-table .number {
   white-space: nowrap;
+}
+
+/* Cg / pi tables inside the report preview */
+
+.report-preview table.cg-report-table {
+  font-size: 0.82rem;
+}
+
+.report-preview table.cg-report-table td.number {
+  text-align: right;
 }
 
 /* -------------------------------------------------

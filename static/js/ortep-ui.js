@@ -91,6 +91,14 @@
       ortep.options.probability = 50;
     }
 
+    if (typeof ortep.options.haloA !== "number") {
+      ortep.options.haloA = 0.031;
+    }
+
+    if (typeof ortep.options.shadowA !== "number") {
+      ortep.options.shadowA = 0.008;
+    }
+
     if (typeof ortep.options.bondWidthA !== "number") {
       ortep.options.bondWidthA = 0.04;
     }
@@ -252,6 +260,10 @@
       ortep.options.metalBondMode = "same";
     }
 
+    if (["centroid", "individual"].indexOf(ortep.options.haptoMode) < 0) {
+      ortep.options.haptoMode = "centroid";
+    }
+
     if (typeof ortep.options.metalBondColor !== "string") {
       ortep.options.metalBondColor = "#000000";
     }
@@ -392,6 +404,9 @@
     probability: { type: "choice", values: [30, 50, 70, 90], fallback: 50 },
 
     bondWidthA: { type: "number", min: 0.01, max: 0.3, fallback: 0.04 },
+    /* halo margin on each side of a bond, shadow offset (x and y), in Å */
+    haloA: { type: "number", min: 0.005, max: 0.15, fallback: 0.031 },
+    shadowA: { type: "number", min: 0.002, max: 0.06, fallback: 0.008 },
     ortepLineScale: { type: "number", min: 0.3, max: 3, fallback: 1 },
     labelSizeA: { type: "number", min: 0.05, max: 0.6, fallback: 0.16 },
     fixedDrawingScale: { type: "boolean", fallback: false },
@@ -430,6 +445,7 @@
     diffuseMode: { type: "choice", values: ["even", "lambert"], fallback: "even" },
     bondColorCustom: { type: "hexOrEmpty", fallback: "" },
     metalBondMode: { type: "choice", values: ["same", "color", "dashed"], fallback: "same" },
+    haptoMode: { type: "choice", values: ["centroid", "individual"], fallback: "centroid" },
     metalBondColor: { type: "hex", fallback: "#000000" },
     colorOverrides: { type: "colors", fallback: {} }
   };
@@ -940,6 +956,13 @@
 
     if (box) {
       box.hidden = ["shaded", "toon", "toonLight"].indexOf(options.fillMode) < 0;
+    }
+
+    /* the diffuse falloff only exists in 3D shaded (cartoon has one hard shadow band) */
+    var diffuseRow = $("ortep-diffuse-row");
+
+    if (diffuseRow) {
+      diffuseRow.hidden = options.fillMode !== "shaded";
     }
 
     /* bond highlight only exists on 3D shaded bond cylinders */
@@ -1694,6 +1717,26 @@
       bondWidthValue.textContent = Number(ortep.options.bondWidthA).toFixed(3) + " Å";
     }
 
+    var haloValue = $("ortep-halo-value");
+    var shadowValue = $("ortep-shadow-value");
+
+    if (haloValue) {
+      haloValue.textContent = Number(ortep.options.haloA).toFixed(3) + " Å";
+    }
+
+    if (shadowValue) {
+      shadowValue.textContent = Number(ortep.options.shadowA).toFixed(3) + " Å";
+    }
+
+    /* size sliders only while halos / shadows are switched on */
+    if ($("ortep-halo-row")) {
+      $("ortep-halo-row").hidden = !!ortep.options.zeroBondGap;
+    }
+
+    if ($("ortep-shadow-row")) {
+      $("ortep-shadow-row").hidden = !ortep.options.bondShadows;
+    }
+
     if (ortepLineScaleValue) {
       ortepLineScaleValue.textContent = Number(ortep.options.ortepLineScale).toFixed(2) + "×";
     }
@@ -1741,6 +1784,8 @@
 
     setValue("ortep-select-probability", options.probability);
     setValue("ortep-input-bond-width", options.bondWidthA);
+    setValue("ortep-input-halo", options.haloA);
+    setValue("ortep-input-shadow", options.shadowA);
     setValue("ortep-input-ortep-line-scale", options.ortepLineScale);
     setValue("ortep-input-projection-scale", options.projectionScale);
     setValue("ortep-input-label-font-size", options.labelSizeA);
@@ -1778,6 +1823,7 @@
     setValue("ortep-select-diffuse", options.diffuseMode);
     updateLightControls(options);
     setValue("ortep-select-metal-bonds", options.metalBondMode);
+    setValue("ortep-select-hapto", options.haptoMode);
     setValue("ortep-input-metal-bond-color", options.metalBondColor);
     setValue("ortep-input-bond-color", options.bondColorCustom || "#111111");
     updateBondColorControls(options);
@@ -1815,7 +1861,15 @@
 
     options.probability = parseInt(numericControlValue("ortep-select-probability", 50), 10);
 
+    var haptoSelect = $("ortep-select-hapto");
+
+    if (haptoSelect && ["centroid", "individual"].indexOf(haptoSelect.value) >= 0) {
+      options.haptoMode = haptoSelect.value;
+    }
+
     options.bondWidthA = numericControlValue("ortep-input-bond-width", 0.04);
+    options.haloA = numericControlValue("ortep-input-halo", 0.031);
+    options.shadowA = numericControlValue("ortep-input-shadow", 0.008);
     options.ortepLineScale = numericControlValue("ortep-input-ortep-line-scale", 1);
     options.fixedDrawingScale = $("ortep-opt-fixed-drawing-scale")
       ? $("ortep-opt-fixed-drawing-scale").checked
@@ -2853,6 +2907,37 @@
     }
   }
 
+  /*
+    Planar rings without metal from the Cg / pi calculation, as label sets,
+    for drawing hapto coordination via the centroid.
+  */
+  function haptoRingsFor(state) {
+    var m = state.cgModel;
+
+    if (!m || !m.cg) {
+      return [];
+    }
+
+    return Object.keys(m.cg).map(function (n) {
+      return m.cg[n];
+    }).filter(function (c) {
+      return c.ring && c.ring.planar;
+    }).map(function (c) {
+      var srcs = c.ring.atoms.map(function (l) {
+        var a = m.atomByLabel[l];
+        return a && a.src ? a.src : { label: l, cls: -1 };
+      });
+
+      return {
+        cg: c.n,
+        metal: srcs.some(function (a) { return a.cls > 0; }),
+        labels: srcs.map(function (a) { return a.label; })
+      };
+    }).filter(function (r) {
+      return !r.metal;
+    });
+  }
+
   function renderSvgOnly(state) {
     var ortep = ensureState(state);
 
@@ -2876,6 +2961,8 @@
       shadingStrength: ortep.options.shadingStrength,
       reflectance: ortep.options.reflectance,
       bondReflectance: ortep.options.bondReflectance,
+      haptoMode: ortep.options.haptoMode,
+      haptoRings: haptoRingsFor(state),
       highlightSize: ortep.options.highlightSize,
       diffuseMode: ortep.options.diffuseMode,
       metalBondMode: ortep.options.metalBondMode,
@@ -2890,6 +2977,8 @@
       probability: ortep.options.probability,
       ellipsoidScale: 1,
       bondWidthAngstrom: ortep.options.bondWidthA,
+      haloAngstrom: ortep.options.haloA,
+      shadowAngstrom: ortep.options.shadowA,
       ortepLineScale: ortep.options.ortepLineScale,
 
       fixedDrawingScale: ortep.options.fixedDrawingScale,
@@ -4096,6 +4185,7 @@
 
     [
       "ortep-select-probability",
+      "ortep-select-hapto",
       "ortep-opt-show-labels",
       "ortep-opt-show-backfaces",
       "ortep-opt-two-colored-bonds",
@@ -4129,6 +4219,8 @@
 
     [
       "ortep-input-bond-width",
+      "ortep-input-halo",
+      "ortep-input-shadow",
       "ortep-input-ortep-line-scale",
       "ortep-input-label-font-size"
     ].forEach(function (id) {

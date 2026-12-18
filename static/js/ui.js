@@ -1216,6 +1216,10 @@
     if (typeof state.reportOptions.showRings !== "boolean") {
       state.reportOptions.showRings = true;
     }
+
+    if (typeof state.reportOptions.showCg !== "boolean") {
+      state.reportOptions.showCg = true;
+    }
   
     if (typeof state.reportOptions.showDisorder !== "boolean") {
       state.reportOptions.showDisorder = true;
@@ -1242,6 +1246,7 @@
     var showHBonds = $("opt-show-hbonds");
     var showGeometry = $("opt-show-geometry");
     var showRings = $("opt-show-rings");
+    var showCg = $("opt-show-cg");
     var showDisorder = $("opt-show-disorder");
     var showCaption = $("opt-show-caption");
     var middleAtomOnly = $("opt-middle-atom-only");
@@ -1289,6 +1294,15 @@
   
       showRings.addEventListener("change", function () {
         state.reportOptions.showRings = this.checked;
+        renderAll();
+      });
+    }
+
+    if (showCg) {
+      showCg.checked = state.reportOptions.showCg !== false;
+
+      showCg.addEventListener("change", function () {
+        state.reportOptions.showCg = this.checked;
         renderAll();
       });
     }
@@ -1795,6 +1809,14 @@
 
     CIFLord.Core.updateStateFromParsedCIF(state, parsed, file.name);
 
+    /*
+      Ring centroids and pi interactions from the raw CIF text; their
+      symmetry codes join the app-wide list (after the CIF's own codes).
+    */
+    if (CIFLord.CgUI) {
+      CIFLord.CgUI.compute(state, parsed);
+    }
+
     state.selectionFilter = { element: "all", atom: "all" };
     state.averageFilter = { element: "all", atom: "all" };
     state.sortOptions = {
@@ -1898,6 +1920,10 @@
       if (typeof state.reportOptions.showRings !== "boolean") {
         state.reportOptions.showRings = true;
       }
+
+      if (typeof state.reportOptions.showCg !== "boolean") {
+        state.reportOptions.showCg = true;
+      }
       
       if (typeof state.reportOptions.showDisorder !== "boolean") {
         state.reportOptions.showDisorder = true;
@@ -1945,6 +1971,10 @@
           CIFLord.Rings.render(state);
         }
 
+        if (CIFLord.CgUI) {
+          CIFLord.CgUI.render(state);
+        }
+
         if (CIFLord.DisorderHelper) {
           CIFLord.DisorderHelper.render(state);
         }
@@ -1977,6 +2007,10 @@
 
       if (CIFLord.Rings) {
         CIFLord.Rings.init(state, renderAll);
+      }
+
+      if (CIFLord.CgUI) {
+        CIFLord.CgUI.init(state, renderAll);
       }
 
       if (CIFLord.DisorderHelper) {
