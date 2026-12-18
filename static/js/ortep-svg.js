@@ -4864,19 +4864,17 @@
           and does not form a white cap inside the ellipsoid.
 
         Shadow:
-          follows the core endpoint logic, but is still suppressed for dashed
-          bonds and when bond shadows are disabled.
+          see below (runs under atoms in front, starts with the core at
+          atoms behind); suppressed for dashed bonds and when bond shadows
+          are disabled.
       */
       var coreGap = bondAtomGap;
       var haloGap = bondHaloWidth > 0
         ? Math.max(0, bondHaloWidth * 0.15)
         : coreGap;
-      var shadowGap = haloGap;
-
       if (zeroBondGap) {
         coreGap = 0;
         haloGap = 0;
-        shadowGap = 0;
       }
 
       var paCore = clipBondEndpointToAtomWithGap(a, paCenter, pbCenter, coreGap);
@@ -5022,8 +5020,18 @@
         ? haloEndpoint(b, pbCenter, paCenter)
         : pbCore;
 
-      var paShadow = clipBondEndpointToAtomWithGap(a, paCenter, pbCenter, shadowGap);
-      var pbShadow = clipBondEndpointToAtomWithGap(b, pbCenter, paCenter, shadowGap);
+      /*
+        Shadow end at an atom. Clipping it at the outline (with the halo
+        gap) and then shifting it right/down left a visible gap between
+        atom and shadow wherever a bond leaves toward the lower right.
+        - Atom in front of the bond (drawn after it): run the shadow to the
+          atom center; the atom covers its start, so it emerges right at
+          the outline.
+        - Atom behind the bond: start where the bond starts; the short
+          piece that falls on the atom is the bond's shadow on that atom.
+      */
+      var paShadow = paCenter.z < bondZ ? paCenter : paCore;
+      var pbShadow = pbCenter.z < bondZ ? pbCenter : pbCore;
 
       var clippedDx = pbCore.x - paCore.x;
       var clippedDy = pbCore.y - paCore.y;
