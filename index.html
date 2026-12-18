@@ -690,7 +690,7 @@
                           <span class="ortep-light-label">Light</span>
                           <span id="ortep-light-position-value" class="ortep-slider-value">upper left</span>
                         </div>
-                        <p class="hint ortep-light-hint">Click or drag on the ball to place the light. Centre = from the front, rim = from the side. Double-click resets.</p>
+                        <p class="hint ortep-light-hint">Click or drag on the ball to place the light. Center = from the front, rim = from the side. Double-click resets.</p>
 
                         <div class="ortep-slider-control">
                           <div class="ortep-slider-meta">
@@ -707,6 +707,23 @@
                           </div>
                           <input id="ortep-input-reflectance" type="range" value="1" min="0" max="1.5" step="0.05">
                         </div>
+
+                        <div class="ortep-slider-control">
+                          <div class="ortep-slider-meta">
+                            <label for="ortep-input-highlight-size" title="Size of the highlight on balls and bonds: small and sharp (glossy) to large and soft (satin)">Highlight size</label>
+                            <span id="ortep-highlight-size-value" class="ortep-slider-value">100%</span>
+                          </div>
+                          <input id="ortep-input-highlight-size" type="range" value="1" min="0.15" max="1.5" step="0.05">
+                        </div>
+
+                        <div class="ortep-seg-row">
+                          <span title="Even: darkens steadily from the light point (no disk or ring on bright colors). Lambert: evenly lit center, darker toward the rim (Diamond-like).">Diffuse</span>
+                          <select id="ortep-select-diffuse" data-segmented>
+                            <option value="even" selected>Even</option>
+                            <option value="lambert">Lambert</option>
+                          </select>
+                        </div>
+
                       </div>
                     </div>
                   </div>
@@ -737,6 +754,14 @@
                       <span id="ortep-bond-width-value" class="ortep-slider-value">0.040 Å</span>
                     </div>
                     <input id="ortep-input-bond-width" type="range" value="0.04" min="0.01" max="0.3" step="0.005">
+                  </div>
+
+                  <div id="ortep-bond-reflectance-row" class="ortep-slider-control" hidden>
+                    <div class="ortep-slider-meta">
+                      <label for="ortep-input-bond-reflectance" title="Strength of the highlight on the bond cylinders (3D shaded), independent of the atoms' reflectance">Reflectance</label>
+                      <span id="ortep-bond-reflectance-value" class="ortep-slider-value">100%</span>
+                    </div>
+                    <input id="ortep-input-bond-reflectance" type="range" value="1" min="0" max="1.5" step="0.05">
                   </div>
 
                   <label class="checkbox-row ortep-checkbox-row">

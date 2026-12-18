@@ -216,6 +216,18 @@
       ortep.options.reflectance = 1;
     }
 
+    if (typeof ortep.options.bondReflectance !== "number") {
+      ortep.options.bondReflectance = 1;
+    }
+
+    if (typeof ortep.options.highlightSize !== "number") {
+      ortep.options.highlightSize = 1;
+    }
+
+    if (ortep.options.diffuseMode !== "even" && ortep.options.diffuseMode !== "lambert") {
+      ortep.options.diffuseMode = "even";
+    }
+
     if (typeof ortep.options.carbonAsBalls !== "boolean") {
       ortep.options.carbonAsBalls = false;
     }
@@ -320,6 +332,12 @@
         atomModel: "balls",
         colorScheme: "fmpresentation",
         fillMode: "shaded",
+        highlightSize: 0.25,
+        diffuseMode: "lambert",
+        bondReflectance: 0.8,
+        ortepLineScale: 0.4,
+        lightX: -0.12,
+        lightY: -0.12,
         bondWidthA: 0.1,
         twoColoredBonds: false,
         bondColorCustom: "#808080",
@@ -407,6 +425,9 @@
     lightY: { type: "number", min: -1, max: 1, fallback: -0.66 },
     shadingStrength: { type: "number", min: 0, max: 1.5, fallback: 1 },
     reflectance: { type: "number", min: 0, max: 1.5, fallback: 1 },
+    bondReflectance: { type: "number", min: 0, max: 1.5, fallback: 1 },
+    highlightSize: { type: "number", min: 0.15, max: 1.5, fallback: 1 },
+    diffuseMode: { type: "choice", values: ["even", "lambert"], fallback: "even" },
     bondColorCustom: { type: "hexOrEmpty", fallback: "" },
     metalBondMode: { type: "choice", values: ["same", "color", "dashed"], fallback: "same" },
     metalBondColor: { type: "hex", fallback: "#000000" },
@@ -921,6 +942,13 @@
       box.hidden = ["shaded", "toon", "toonLight"].indexOf(options.fillMode) < 0;
     }
 
+    /* bond highlight only exists on 3D shaded bond cylinders */
+    var bondReflectanceRow = $("ortep-bond-reflectance-row");
+
+    if (bondReflectanceRow) {
+      bondReflectanceRow.hidden = options.fillMode !== "shaded";
+    }
+
     var positionValue = $("ortep-light-position-value");
 
     if (positionValue) {
@@ -937,6 +965,18 @@
 
     if (reflectanceValue) {
       reflectanceValue.textContent = Math.round((Number(options.reflectance) || 0) * 100) + "%";
+    }
+
+    var bondReflectanceValue = $("ortep-bond-reflectance-value");
+
+    if (bondReflectanceValue) {
+      bondReflectanceValue.textContent = Math.round((Number(options.bondReflectance) || 0) * 100) + "%";
+    }
+
+    var highlightSizeValue = $("ortep-highlight-size-value");
+
+    if (highlightSizeValue) {
+      highlightSizeValue.textContent = Math.round((Number(options.highlightSize) || 0) * 100) + "%";
     }
 
     updateLightBall(options);
@@ -969,7 +1009,9 @@
         ? CIFLord.OrtepSvg.sphereGradientStops(
             base,
             Math.max(0, Number(options.shadingStrength)),
-            Math.max(0, Number(options.reflectance))
+            Math.max(0, Number(options.reflectance)),
+            Number(options.highlightSize) || 1,
+            options.diffuseMode
           )
         : [];
 
@@ -1731,6 +1773,9 @@
     setChecked("ortep-opt-ball-lines", options.ballLines);
     setValue("ortep-input-shading-strength", options.shadingStrength);
     setValue("ortep-input-reflectance", options.reflectance);
+    setValue("ortep-input-bond-reflectance", options.bondReflectance);
+    setValue("ortep-input-highlight-size", options.highlightSize);
+    setValue("ortep-select-diffuse", options.diffuseMode);
     updateLightControls(options);
     setValue("ortep-select-metal-bonds", options.metalBondMode);
     setValue("ortep-input-metal-bond-color", options.metalBondColor);
@@ -1833,6 +1878,14 @@
 
     options.shadingStrength = numericControlValue("ortep-input-shading-strength", 1);
     options.reflectance = numericControlValue("ortep-input-reflectance", 1);
+    options.bondReflectance = numericControlValue("ortep-input-bond-reflectance", 1);
+    options.highlightSize = numericControlValue("ortep-input-highlight-size", 1);
+
+    var diffuseSelect = $("ortep-select-diffuse");
+
+    if (diffuseSelect && ["even", "lambert"].indexOf(diffuseSelect.value) >= 0) {
+      options.diffuseMode = diffuseSelect.value;
+    }
 
     var lineColorSelect = $("ortep-select-line-color");
 
@@ -2822,6 +2875,9 @@
       lightY: ortep.options.lightY,
       shadingStrength: ortep.options.shadingStrength,
       reflectance: ortep.options.reflectance,
+      bondReflectance: ortep.options.bondReflectance,
+      highlightSize: ortep.options.highlightSize,
+      diffuseMode: ortep.options.diffuseMode,
       metalBondMode: ortep.options.metalBondMode,
       metalBondColor: ortep.options.metalBondColor,
       atomModel: ortep.options.atomModel,
@@ -3652,14 +3708,15 @@
       queueRender();
     });
 
-    ["ortep-input-shading-strength", "ortep-input-reflectance"].forEach(function (id) {
+    ["ortep-input-shading-strength", "ortep-input-reflectance", "ortep-input-bond-reflectance",
+      "ortep-input-highlight-size", "ortep-select-diffuse"].forEach(function (id) {
       var el = $(id);
 
       if (!el) {
         return;
       }
 
-      el.addEventListener("input", function () {
+      el.addEventListener(el.tagName === "SELECT" ? "change" : "input", function () {
         readControlsToState(state);
         updateLightControls(ensureState(state).options);
         queueRender();

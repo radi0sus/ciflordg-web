@@ -2497,24 +2497,71 @@
     return Math.max(0, Math.min(1, v));
   }
 
+  /*
+    Surface model shared by spheres and bond cylinders.
+
+    highlightSize: width of the white specular highlight relative to the
+      default (1 = broad, soft satin look; ~0.3 = small, sharp spot as in
+      Diamond's presentation style). Smaller spots get a stronger peak.
+    diffuse: how the lit color darkens away from the light
+      "even"    nearly linear from the light point (t^1.2): no flat center,
+                so no disk/ring on bright saturated colors (yellow, green);
+      "lambert" classic diffuse (cosine) falloff: broad evenly lit center,
+                darkening mainly toward the rim (Diamond-like).
+  */
+  function highlightProfile(highlightSize, baseWidth, baseAmp) {
+    var size = Number(highlightSize);
+
+    if (!isFinite(size) || size <= 0) {
+      size = 1;
+    }
+
+    return {
+      width: Math.max(0.035, baseWidth * size),
+      amp: size < 1 ? Math.min(1, baseAmp + (1 - baseAmp) * (1 - size)) : baseAmp
+    };
+  }
+
+  /* x: 0 at the light, 1 at the dark edge */
+  function diffuseDarkness(x, diffuse) {
+    x = Math.max(0, x);
+
+    if (diffuse === "lambert") {
+      var u = Math.min(1, x);
+      return 1 - Math.sqrt(1 - u * u);
+    }
+
+    return Math.pow(x, 1.2);
+  }
+
   /* Stops for a sphere's radial gradient (offset 0 = light point, 1 = far rim). */
-  function sphereGradientStops(base, shading, reflectance) {
+  function sphereGradientStops(base, shading, reflectance, highlightSize, diffuse) {
     var stops = [];
-    var n = 32;
+    var n = 64;
+    var hl = highlightProfile(highlightSize, 0.35, 0.65);
 
     for (var i = 0; i <= n; i++) {
       var t = i / n;
+      var light = clamp01(hl.amp * reflectance * Math.exp(-(t / hl.width) * (t / hl.width)));
       /*
-        Highlight: a small spot with a long, soft tail (stretched
-        exponential) instead of a wide Gaussian. On bright, saturated colors
-        (yellow, green) the white only changes the chroma, and the shoulder
-        of a Gaussian reads as the edge of a pale disk, i.e. a ring.
-        Darkening starts right at the light point and grows smoothly (t^2),
-        so there is no flat band of pure base color either.
+        "even": darkening starts at the light point with a nearly linear
+        slope, so there is no flat base for the highlight to sit on (a flat
+        base plus a narrow peak is read as a disk with a ring).
+        "lambert": cosine falloff; t = 0.8 is about the rim for a frontal
+        light (the gradient radius is 1.4 ball radii).
       */
-      var light = clamp01(0.8 * reflectance * Math.exp(-Math.pow(t / 0.16, 1.3)));
-      var dark = clamp01(0.45 * shading * t * t);
-      var color = mixHexColor(mixHexColor(base, "#ffffff", light), "#000000", dark);
+      var dark = diffuse === "lambert"
+        ? clamp01(0.45 * shading * diffuseDarkness(t / 0.8, "lambert"))
+        : clamp01(0.44 * shading * diffuseDarkness(t, "even"));
+      /*
+        Lambert also lifts the lit side above the base color (diffuse light,
+        cosine falloff), as Diamond does: about 1.27 x base at the light
+        point for a mid-grey.
+      */
+      var lift = diffuse === "lambert"
+        ? 0.27 * shading * (1 - diffuseDarkness(t / 0.8, "lambert"))
+        : 0;
+      var color = mixHexColor(mixHexColor(base, "#ffffff", clamp01(light + lift)), "#000000", dark);
 
       stops.push({ offset: t, color: color });
     }
@@ -2526,20 +2573,30 @@
     Stops across a bond cylinder (offset 0 = lit edge, 1 = far edge).
     highlightAt: position of the highlight; litDark/farDark: edge darkness.
   */
-  function cylinderGradientStops(base, highlightAt, litDark, farDark, shading, reflectance) {
+  function cylinderGradientStops(base, highlightAt, litDark, farDark, shading, reflectance, highlightSize, diffuse) {
     var stops = [];
-    var n = 14;
+    var n = 48;
+    var hl = highlightProfile(highlightSize, 0.25, 0.55);
 
     for (var i = 0; i <= n; i++) {
       var t = i / n;
-      var d = (t - highlightAt) / 0.17;
-      var light = clamp01(0.6 * reflectance * Math.exp(-d * d));
-      var edge = Math.max(
-        litDark * (1 - smoothStep(0, highlightAt, t)),
-        farDark * smoothStep(highlightAt + 0.2, 1, t)
-      );
-      var dark = clamp01(edge * shading);
-      var color = mixHexColor(mixHexColor(base, "#ffffff", light), "#000000", dark);
+      var d = (t - highlightAt) / hl.width;
+      var light = clamp01(hl.amp * reflectance * Math.exp(-d * d));
+      /* darkening from the highlight line toward both edges */
+      var edge = t < highlightAt
+        ? litDark * diffuseDarkness((highlightAt - t) / Math.max(highlightAt, 1e-6), diffuse)
+        : farDark * diffuseDarkness((t - highlightAt) / Math.max(1 - highlightAt, 1e-6), diffuse);
+      var dark = clamp01(edge * shading * (diffuse === "lambert" ? 1.3 : 1));
+      var lift = 0;
+
+      if (diffuse === "lambert") {
+        var across = t < highlightAt
+          ? (highlightAt - t) / Math.max(highlightAt, 1e-6)
+          : (t - highlightAt) / Math.max(1 - highlightAt, 1e-6);
+        lift = 0.27 * shading * (1 - diffuseDarkness(across, "lambert"));
+      }
+
+      var color = mixHexColor(mixHexColor(base, "#ffffff", clamp01(light + lift)), "#000000", dark);
 
       stops.push({ offset: t, color: color });
     }
@@ -2799,6 +2856,22 @@
       reflectance = 1;
     }
 
+    /* Separate highlight strength for bond cylinders. */
+    var bondReflectance = Number(options.bondReflectance);
+
+    if (!isFinite(bondReflectance) || bondReflectance < 0) {
+      bondReflectance = reflectance;
+    }
+
+    /* Highlight size (1 = default broad highlight) and diffuse falloff. */
+    var highlightSize = Number(options.highlightSize);
+
+    if (!isFinite(highlightSize) || highlightSize <= 0) {
+      highlightSize = 1;
+    }
+
+    var diffuseMode = options.diffuseMode === "lambert" ? "lambert" : "even";
+
     function shade(t) {
       return Math.max(0, Math.min(1, t * shadingStrength));
     }
@@ -2875,7 +2948,7 @@
             "<radialGradient id=\"" + id + "\"" +
               " cx=\"" + f3(0.5 + 0.2 * lightX) + "\" cy=\"" + f3(0.5 + 0.2 * lightY) + "\" r=\"0.7\"" +
               " fx=\"" + f3(0.5 + 0.35 * lightX) + "\" fy=\"" + f3(0.5 + 0.35 * lightY) + "\">" +
-              gradientStopsSvg(sphereGradientStops(base, shadingStrength, reflectance)) +
+              gradientStopsSvg(sphereGradientStops(base, shadingStrength, reflectance, highlightSize, diffuseMode)) +
             "</radialGradient>";
         }
 
@@ -4616,7 +4689,7 @@
         "<linearGradient id=\"" + id + "\" gradientUnits=\"userSpaceOnUse\"" +
           " x1=\"" + (mx + nx * h).toFixed(2) + "\" y1=\"" + (my + ny * h).toFixed(2) + "\"" +
           " x2=\"" + (mx - nx * h).toFixed(2) + "\" y2=\"" + (my - ny * h).toFixed(2) + "\">" +
-          gradientStopsSvg(cylinderGradientStops(color, highlightAt, litEdgeDark, farEdgeDark, shadingStrength, reflectance)) +
+          gradientStopsSvg(cylinderGradientStops(color, highlightAt, litEdgeDark, farEdgeDark, shadingStrength, bondReflectance, highlightSize, diffuseMode)) +
         "</linearGradient>";
 
       return "url(#" + id + ")";
@@ -4672,6 +4745,99 @@
 
       var paCore = clipBondEndpointToAtomWithGap(a, paCenter, pbCenter, coreGap);
       var pbCore = clipBondEndpointToAtomWithGap(b, pbCenter, paCenter, coreGap);
+
+      /*
+        Ball & stick: a stick in front of its ball leaves the sphere where
+        its axis pierces the surface. Seen from the front that point lies
+        inside the ball's disk (the more the stick points toward the
+        viewer, the further inside), and the cylinder's cross-section shows
+        there as an ellipse. Ending the stick at the 2D outline with a
+        straight cut put a flat rectangular edge across the ball.
+
+        For a ball behind the stick (drawn first): end the stick at the
+        projected exit point and add an elliptical cap (semi-axis across =
+        half the width, along = half the width x |tilt|). A ball in front
+        of the stick covers its end, so nothing changes there.
+      */
+      var stickBondZ = (paCenter.z + pbCenter.z) / 2;
+      var stickCapsAllowed = fillMode !== "toon" && fillMode !== "toonLight" &&
+        override.style !== "dashed" &&
+        !(isMetalBond && metalBondMode === "dashed");
+
+      function ballExitEnd(atom, center, other) {
+        if (!stickCapsAllowed || !drawsAsBall(atom) || center.z < stickBondZ) {
+          return null;
+        }
+
+        var ux = (other.x - center.x) / scale;
+        var uy = (other.y - center.y) / scale;
+        var uz = other.z - center.z;
+        var len = Math.sqrt(ux * ux + uy * uy + uz * uz);
+        var radiusA = ballAxesForAtom(atom, ballScale)[0][0];
+
+        if (len < 1e-6 || radiusA >= len * 0.5) {
+          return null;
+        }
+
+        ux /= len;
+        uy /= len;
+        uz /= len;
+
+        return {
+          x: center.x + ux * radiusA * scale,
+          y: center.y + uy * radiusA * scale,
+          z: center.z,
+          tilt: Math.abs(uz)
+        };
+      }
+
+      var paExit = ballExitEnd(a, paCenter, pbCenter);
+      var pbExit = ballExitEnd(b, pbCenter, paCenter);
+
+      if (paExit) {
+        paCore = paExit;
+      }
+
+      if (pbExit) {
+        pbCore = pbExit;
+      }
+
+      function stickCapSvg(exit, towardX, towardY, paint) {
+        if (!exit) {
+          return "";
+        }
+
+        var ddx = towardX - exit.x;
+        var ddy = towardY - exit.y;
+
+        if (ddx * ddx + ddy * ddy < 1e-6) {
+          return "";
+        }
+
+        /*
+          At least as deep as the bond normally reaches under the outline,
+          so an almost in-plane stick still covers the ball's contour line.
+        */
+        var along = Math.max((bondWidth / 2) * exit.tilt, zeroBondGap ? 0 : -bondAtomGap);
+        var angle = Math.atan2(ddy, ddx) * 180 / Math.PI;
+        var dl = Math.sqrt(ddx * ddx + ddy * ddy);
+        var px = -ddy / dl * (bondWidth / 2);
+        var py = ddx / dl * (bondWidth / 2);
+        var rx = along.toFixed(2);
+        var ry = (bondWidth / 2).toFixed(2);
+        var p1 = (exit.x + px).toFixed(2) + " " + (exit.y + py).toFixed(2);
+        var p2 = (exit.x - px).toFixed(2) + " " + (exit.y - py).toFixed(2);
+
+        /*
+          Drawn as a path with rotated arcs, not as a rotated <ellipse>: a
+          transform would also rotate the userSpaceOnUse cylinder gradient,
+          and the cap would get its own, twisted shading.
+        */
+        return "<path d=\"M " + p1 +
+          " A " + rx + " " + ry + " " + angle.toFixed(2) + " 1 0 " + p2 +
+          " A " + rx + " " + ry + " " + angle.toFixed(2) + " 1 0 " + p1 + " Z\"" +
+          " fill=\"" + paint + "\"/>";
+      }
 
       /*
         Halo end at an atom.
@@ -4771,6 +4937,8 @@
 
         var colorA = bondCoreColorForAtom(a);
         var colorB = bondCoreColorForAtom(b);
+        var paintA = bondStroke(colorA, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth);
+        var paintB = bondStroke(colorB, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth);
 
         /*
           Use butt caps for the two colored halves so the join in the middle
@@ -4782,7 +4950,7 @@
             y1,
             midX,
             midY,
-            bondStroke(colorA, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth),
+            paintA,
             bondWidth,
             "butt",
             bondDashArray
@@ -4793,28 +4961,36 @@
             midY,
             x2,
             y2,
-            bondStroke(colorB, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth),
+            paintB,
             bondWidth,
             "butt",
             bondDashArray
-          );
+          ) +
+
+          stickCapSvg(paExit, paCenter.x, paCenter.y, paintA) +
+          stickCapSvg(pbExit, pbCenter.x, pbCenter.y, paintB);
       } else {
+        var monoPaint = fillMode === "shaded"
+          ? bondStroke(
+              ownBondColor ? thisBondColor : mixColor(thisBondColor, "#ffffff", 0.4),
+              paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth
+            )
+          : thisBondColor;
+
         coreBondSvg =
           makeLineSvg(
             x1,
             y1,
             x2,
             y2,
-            fillMode === "shaded"
-              ? bondStroke(
-                  ownBondColor ? thisBondColor : mixColor(thisBondColor, "#ffffff", 0.4),
-                  paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth
-                )
-              : thisBondColor,
+            monoPaint,
             bondWidth,
-            bondLineCap,
+            /* a capped end must be straight, the ellipse rounds it */
+            (paExit || pbExit) ? "butt" : bondLineCap,
             bondDashArray
-          );
+          ) +
+          stickCapSvg(paExit, paCenter.x, paCenter.y, monoPaint) +
+          stickCapSvg(pbExit, pbCenter.x, pbCenter.y, monoPaint);
       }
 
       if (fillMode === "toon") {
