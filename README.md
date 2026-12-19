@@ -18,6 +18,7 @@ This web version provides the useful analysis, reporting, and visualisation part
 
 - CIF loading by file picker or drag and drop
 - project files (`*.ciflord.json`): save and reopen a whole session, see "Project files"
+- Diamond 3 documents (`*.diamdoc`, read only): structure, drawing style and orientation, see "Diamond documents"
 - Structure picker for CIF files containing several structures (multiple `data_` blocks), with formula preview per structure
 - CIF parsing of data items and `loop_` blocks
 - Extraction of atom sites
@@ -381,6 +382,9 @@ The ORTEP Plot tab supports:
 - manual atom visibility overrides
 - manual atom label overrides
 - manual bond visibility overrides
+- selection of atoms and bonds in the plot: click selects (small mouse movements still count as a click; rotation starts after about 4 px), Alt-click (Option-click on a Mac) adds to or removes from the selection, click on empty space clears it; the selection is marked in orange on screen only (not in PNG/SVG export or the figure)
+- per-atom and per-bond color, opacity, reflectance and line style from the selection bar below the plot: color, opacity (without its own value the global opacity applies), reflectance (3D shaded and cartoon fills only), line style of the selected bonds (auto / solid / dashed), bond colors of the selected bonds (auto / two-colored / one color; choosing a color makes a bond one-colored, choosing two-colored removes its own color), "Reset" returns all individual settings of the selected atoms and bonds (color, opacity, reflectance, line style, bond colors, label) to the style (visibility is not changed), "+ bonds" adds the bonds of the selected atoms. A colored bond is drawn in one color; two-colored bonds use the per-atom colors for their halves
+- global opacity (Atoms section, saved in profiles): applies to all atoms and bonds; atoms and bonds with their own opacity keep it. Atoms and bonds are independent: changing an atom does not change its bonds (use "+ bonds" to include them). Labels follow their atom. Colors and opacities are stored in project files
 - manual hydrogen-bond annotations between visible atoms
 - interactive mouse rotation
 - double-click view reset
@@ -583,7 +587,7 @@ Individual crystallographic e.s.d.s are currently not propagated into the averag
 
 ## Project files
 
-"Save → Project" writes one JSON file (`<name>.ciflord.json`) that reopens the session as it was. It is opened like a CIF: "Load → Project", "Choose file" or by dropping it anywhere in the window.
+"Save → Project" writes one JSON file (`<name>.ciflord.json`) that reopens the session as it was. It is opened like a CIF: "Load → File", "Choose file" or by dropping it anywhere in the window; the app recognizes CIF, Diamond document and project file by their content.
 
 The file contains:
 
@@ -595,6 +599,17 @@ The file contains:
 - the active tab
 
 Everything that follows from the CIF (bonds, angles, rings, Cg values, the powder pattern, …) is recalculated on opening. Opening a project also makes its ORTEP style the current style. Missing parts keep the app defaults, unknown keys are ignored; files from a newer, incompatible format version are refused with a message.
+
+## Diamond documents
+
+Diamond 3 documents (`*.diamdoc`, Crystal Impact) can be opened like a CIF (button, file dialog or drag and drop). They are only read, not written. The binary format is undocumented; the reader was built and checked against example documents and their CIFs.
+
+Taken over from the document:
+
+- the structure as a CIF would give it: cell with esds (V is calculated, with its esd), space group number and symmetry operators (incl. centering), formula, formula weight, Z, density, all atoms with coordinates, occupancies, U(eq) and anisotropic U with esds, disorder assemblies and groups, and the CIF's bonds and angles with their esds and symmetry codes. Distances and angles measured in Diamond itself and inserted dummy atoms (centroids) are left out. The space group symbol is given for the standard settings and P2₁/n; otherwise only the number is known.
+- from the pictures only what the ORTEP plot can show: the drawing style, the orientation and the molecule shown. A picture in the sd-standard or fm-presentation style applies that profile; otherwise the ciflordg classic profile is used and only orientation and molecule are taken over. Atoms of a disorder group that the Diamond picture leaves out (minor part) are hidden. Polyhedra, packing pictures, unit cell, labels and text, transparency and long chains or networks are not reproduced; the plot shows the molecule as the app always does.
+
+Diamond documents contain no refinement or data collection details, no H-bond or contact tables and no embedded .res file. The crystal data table marks these rows as "not in Diamond file", and the sidebar shows a note. Saving a project from a Diamond document keeps this information.
 
 ## Export formats
 

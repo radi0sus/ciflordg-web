@@ -20,8 +20,7 @@
     <div class="top-toolbar" aria-label="Main actions">
       <div class="toolbar-group">
         <span class="toolbar-label">Load</span>
-        <button type="button" id="btn-load-proxy">CIF</button>
-        <button type="button" id="btn-load-project" title="Open a CIFLord project file (.ciflord.json)">Project</button>
+        <button type="button" id="btn-load-proxy" title="Open a CIF, a Diamond document (.diamdoc) or a CIFLord project (.ciflord.json); the type is recognized automatically">File</button>
       </div>
 
       <div class="toolbar-group">
@@ -43,7 +42,7 @@
     </div>
   </header>
 
-  <input id="file-input" class="hidden" type="file" accept=".cif,.txt,.json">
+  <input id="file-input" class="hidden" type="file" accept=".cif,.txt,.json,.diamdoc">
 
   <main class="app-shell">
     <aside class="sidebar">
@@ -51,7 +50,7 @@
         <h2>File</h2>
 
         <div id="dropzone" class="dropzone">
-          <strong>Drop CIF or project file anywhere</strong>
+          <strong>Drop CIF, project or Diamond file anywhere</strong>
           <span>or select a file</span>
           <button type="button" id="btn-file-select">Choose file</button>
         </div>
@@ -558,6 +557,7 @@
                 <h2>SVG output</h2>
                 <p class="hint">
                   Drag the SVG to rotate the view. Double-click to reset the view.
+                  Click an atom or bond to select it; Alt-click (Option-click) adds it to or removes it from the selection; click on empty space clears the selection.
                   Shift-click an atom toggles its label.
                   Ctrl-click or Cmd-click an atom, bond, or hydrogen bond hides/removes it.
                   Shift+Ctrl-click or Shift+Cmd-click an atom shows attached coordinate H atoms.
@@ -566,6 +566,47 @@
             </div>
 
             <div id="ortep-svg-output" class="ortep-svg-box"></div>
+
+            <div id="ortep-selection-bar" class="ortep-selection-bar" hidden>
+              <span id="ortep-selection-summary" class="ortep-selection-summary"></span>
+              <label class="ortep-selection-field" title="Color of the selected atoms and bonds">
+                <span>Color</span>
+                <input id="ortep-selection-color" type="color" value="#808080">
+              </label>
+              <label class="ortep-selection-field ortep-selection-opacity" title="Opacity of the selected atoms and bonds (overrides the global opacity)">
+                <span>Opacity</span>
+                <input id="ortep-selection-opacity" type="range" min="0.05" max="1" step="0.05" value="1">
+                <span id="ortep-selection-opacity-value" class="ortep-slider-value">auto</span>
+              </label>
+              <span id="ortep-selection-gloss-group" class="ortep-selection-group">
+                <label class="ortep-selection-field ortep-selection-opacity" title="Reflectance (white highlight) of the selected atoms and bonds; 3D shaded and cartoon fills">
+                  <span>Reflectance</span>
+                  <input id="ortep-selection-reflectance" type="range" min="0" max="1.5" step="0.05" value="1">
+                  <span id="ortep-selection-reflectance-value" class="ortep-slider-value">auto</span>
+                </label>
+              </span>
+              <label class="ortep-selection-field" title="Line style of the selected bonds">
+                <span>Line</span>
+                <select id="ortep-selection-line">
+                  <option value="auto">auto</option>
+                  <option value="solid">solid</option>
+                  <option value="dashed">dashed</option>
+                  <option value="mixed" hidden>mixed</option>
+                </select>
+              </label>
+              <label class="ortep-selection-field" title="Selected bonds in the two atom colors or in one color">
+                <span>Bond colors</span>
+                <select id="ortep-selection-two-colored">
+                  <option value="auto">auto</option>
+                  <option value="two">two-colored</option>
+                  <option value="one">one color</option>
+                  <option value="mixed" hidden>mixed</option>
+                </select>
+              </label>
+              <button id="ortep-selection-reset" type="button" title="Reset all individual settings of the selected atoms and bonds (color, opacity, reflectance, line style, bond colors, label) to the style">Reset</button>
+              <button id="ortep-selection-add-bonds" type="button" title="Add the bonds of the selected atoms to the selection">+ bonds</button>
+              <button id="ortep-selection-clear" type="button">Clear</button>
+            </div>
             <div id="ortep-symmetry-notes" class="ortep-symmetry-notes hint"></div>
           </section>
 
@@ -684,6 +725,14 @@
                       <span id="ortep-ball-scale-value" class="ortep-slider-value">1.00×</span>
                     </div>
                     <input id="ortep-input-ball-scale" type="range" value="1" min="0.3" max="2" step="0.05">
+                  </div>
+
+                  <div class="ortep-slider-control" title="Opacity of all atoms and bonds. Atoms and bonds with their own opacity (selection bar below the plot) keep it.">
+                    <div class="ortep-slider-meta">
+                      <label for="ortep-input-opacity">Opacity</label>
+                      <span id="ortep-opacity-value" class="ortep-slider-value">100%</span>
+                    </div>
+                    <input id="ortep-input-opacity" type="range" value="1" min="0.05" max="1" step="0.05">
                   </div>
 
                   <label class="ortep-inline-field">
@@ -1209,6 +1258,7 @@
   <script src="static/js/scattering-data.js"></script>
   <script src="static/js/powder-pattern.js"></script>
   <script src="static/js/powder-ui.js"></script>
+  <script src="static/js/diamond-reader.js"></script>
   <script src="static/js/project-file.js"></script>
   <script src="static/js/ui.js"></script>
   <script src="static/js/app.js"></script>

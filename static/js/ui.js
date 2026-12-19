@@ -1711,10 +1711,6 @@
     $("btn-load-proxy").addEventListener("click", openFileDialog);
     $("btn-file-select").addEventListener("click", openFileDialog);
 
-    if ($("btn-load-project")) {
-      $("btn-load-project").addEventListener("click", openFileDialog);
-    }
-
     if ($("btn-save-project")) {
       $("btn-save-project").addEventListener("click", function () {
         saveProject(state);
@@ -1743,7 +1739,7 @@
     overlay.id = "drop-overlay";
     overlay.className = "drop-overlay";
     overlay.setAttribute("aria-hidden", "true");
-    overlay.innerHTML = '<div class="drop-overlay-box"><strong>Drop CIF or project file</strong><span>anywhere in the window</span></div>';
+    overlay.innerHTML = '<div class="drop-overlay-box"><strong>Drop CIF, project or Diamond file</strong><span>anywhere in the window</span></div>';
     document.body.appendChild(overlay);
 
     function hasFiles(e) {
@@ -1828,6 +1824,24 @@
     }
 
     CIFLord.Core.updateStateFromParsedCIF(state, parsed, file.name);
+
+    /*
+      Structures read from a Diamond document (directly or from a project
+      file made from one) carry _ciflord_source_format diamond.
+    */
+    var sourceItem = parsed.items && (parsed.items._ciflord_source_format || parsed.items["_ciflord_source_format"]);
+
+    state.sourceFormat = String(sourceItem || "").toLowerCase() === "diamond" ? "diamond" : "cif";
+
+    if (state.sourceFormat === "diamond") {
+      state.warnings = (state.warnings || []).filter(function (w) {
+        return !/^No CIF loaded/.test(w);
+      });
+      state.warnings.unshift(
+        "Read from a Diamond document: refinement and data collection details, " +
+        "H-bond and contact tables and the embedded .res file are not stored in Diamond documents."
+      );
+    }
 
     /*
       Ring centroids and pi interactions from the raw CIF text; their
@@ -1934,11 +1948,50 @@
     showToast("Opened project " + file.name);
   }
 
+  /* Diamond 3 document (*.diamdoc): read as CIF, style and view for ORTEP */
+  function loadDiamond(buffer, file, state, renderAll) {
+    var result = CIFLord.DiamondReader.read(buffer, file.name);
+    var parsed = CIFLord.Parser.parse(result.cif);
+
+    finishLoadingCIF(parsed, file, state, renderAll, null, {
+      text: result.cif,
+      quiet: true
+    });
+
+    var styleName = "ciflordg classic";
+
+    if (CIFLord.OrtepUI && CIFLord.OrtepUI.applyDiamondPicture) {
+      styleName = CIFLord.OrtepUI.applyDiamondPicture(state, result.picture);
+    }
+
+    activateTab("selection", tabChangeHandler);
+    renderAll();
+
+    showToast("Loaded " + file.name + " (Diamond document) — ORTEP style: " + styleName);
+  }
+
   function readFile(file, state, renderAll) {
     var reader = new FileReader();
 
     reader.onload = function () {
-      var text = String(reader.result || "");
+      var buffer = reader.result;
+
+      if (CIFLord.DiamondReader && CIFLord.DiamondReader.isDiamondDocument(buffer)) {
+        try {
+          loadDiamond(buffer, file, state, renderAll);
+        } catch (e) {
+          console.error(e);
+          showToast("Could not read the Diamond document: " + e.message);
+        }
+        return;
+      }
+
+      if (/\.diamdoc$/i.test(file.name || "")) {
+        showToast("Not a Diamond 3 document.");
+        return;
+      }
+
+      var text = new TextDecoder("utf-8").decode(buffer);
       var project = null;
 
       if (CIFLord.Project) {
@@ -1986,7 +2039,7 @@
       finishLoadingCIF(parsed, file, state, renderAll, null, { text: text });
     };
 
-    reader.readAsText(file);
+    reader.readAsArrayBuffer(file);
   }
 
   CIFLord.UI = {

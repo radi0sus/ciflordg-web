@@ -467,7 +467,7 @@
     H white. Radii: metals 0.375, S 0.27, halogens 0.24, H 0.135, others 0.20 Å.
   */
   var SD_STANDARD_COLORS = {
-    H: "#ffffff", C: "#000000", N: "#0000ff", O: "#00ff00", S: "#ffff00", P: "#ff8000"
+    H: "#ffffff", C: "#000000", N: "#0000ff", O: "#00ff00", S: "#ffff00", P: "#ff8000", B: "#808040"
   };
 
   function isHalogen(el) {
@@ -811,6 +811,25 @@
     return style;
   }
 
+  /*
+    Style of an element drawn in an arbitrary color (per-atom color in the
+    ORTEP plot); built like an element color set in the element editor.
+  */
+  function styleForElementColor(element, color) {
+    element = normalizeElement(element);
+
+    var style = baseStyleForElement(element);
+    var stroke = contrastColor(color, 0.32);
+
+    style.baseColor = color;
+    style.stroke = stroke;
+    style.fill = mixHex(color, "#ffffff", 0.78);
+    style.isoFill = style.fill;
+    style.labelColor = contrastColor(mixHex(stroke, "#000000", 0.15), 0.18);
+
+    return style;
+  }
+
   function colorForElement(element) {
     return styleForElement(element).stroke;
   }
@@ -853,6 +872,7 @@
 
   CIFLord.Elements = {
     atomicNumbers: atomicNumbers,
+    styleForElementColor: styleForElementColor,
 
     elementStyles: elementStyles,
     defaultStyle: defaultStyle,

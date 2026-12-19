@@ -86,7 +86,7 @@
   function baseName(fileName) {
     var name = String(fileName || "structure").replace(/\.ciflord\.json$/i, "");
 
-    return name.replace(/\.(cif|txt|json)$/i, "") || "structure";
+    return name.replace(/\.(cif|txt|json|diamdoc)$/i, "") || "structure";
   }
 
   function projectFileName(state) {

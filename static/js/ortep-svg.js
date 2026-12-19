@@ -2992,14 +2992,17 @@
 
       if (fillMode === "shaded") {
         var base = atomBaseColor(style);
-        var id = gradientPrefix + base.replace("#", "");
+        /* per-atom reflectance (manual override) gets its own gradient */
+        var atomRefl = typeof style.reflectanceOverride === "number" ? style.reflectanceOverride : reflectance;
+        var id = gradientPrefix + base.replace("#", "") +
+          (atomRefl !== reflectance ? "r" + Math.round(atomRefl * 100) : "");
 
         if (!gradientDefs[id]) {
           gradientDefs[id] =
             "<radialGradient id=\"" + id + "\"" +
               " cx=\"" + f3(0.5 + 0.2 * lightX) + "\" cy=\"" + f3(0.5 + 0.2 * lightY) + "\" r=\"0.7\"" +
               " fx=\"" + f3(0.5 + 0.35 * lightX) + "\" fy=\"" + f3(0.5 + 0.35 * lightY) + "\">" +
-              gradientStopsSvg(sphereGradientStops(base, shadingStrength, reflectance, highlightSize, diffuseMode)) +
+              gradientStopsSvg(sphereGradientStops(base, shadingStrength, atomRefl, highlightSize, diffuseMode)) +
             "</radialGradient>";
         }
 
@@ -3133,6 +3136,75 @@
 
     function bondOverrideFor(bond) {
       return bondOverrides[bondKey(bond)] || {};
+    }
+
+    /*
+      Per-atom / per-bond color and opacity (manual overrides) and the
+      global opacity. Atoms and bonds are independent: a bond without its
+      own opacity uses the global opacity (an atom's opacity does not
+      change its bonds; "+ bonds" in the selection bar selects them too).
+      Labels follow their atom.
+    */
+    var globalOpacity = isFinite(Number(options.globalOpacity))
+      ? Math.max(0.05, Math.min(1, Number(options.globalOpacity)))
+      : 1;
+
+    function validColor(value) {
+      return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "";
+    }
+
+    function validOpacity(value) {
+      var v = Number(value);
+
+      return value !== undefined && value !== null && value !== "" && isFinite(v)
+        ? Math.max(0.05, Math.min(1, v))
+        : null;
+    }
+
+    function validReflectance(value) {
+      var v = Number(value);
+
+      return value !== undefined && value !== null && value !== "" && isFinite(v)
+        ? Math.max(0, Math.min(1.5, v))
+        : null;
+    }
+
+    function styleForAtom(atom) {
+      var ov = atomOverrideFor(atom);
+      var color = validColor(ov.color);
+      var refl = validReflectance(ov.reflectance);
+      var style;
+
+      if (color && CIFLord.Elements && CIFLord.Elements.styleForElementColor) {
+        style = CIFLord.Elements.styleForElementColor(atom.element, color);
+
+        if (currentDarkPaper && CIFLord.Elements.adaptStyleForDark) {
+          style = CIFLord.Elements.adaptStyleForDark(style, currentDarkPaper);
+        }
+      } else {
+        style = styleForElement(atom.element);
+      }
+
+      /* copy: element styles can be shared objects */
+      return refl === null ? style : Object.assign({}, style, { reflectanceOverride: refl });
+    }
+
+    function atomOpacity(atom) {
+      var own = validOpacity(atomOverrideFor(atom).opacity);
+
+      return own === null ? globalOpacity : own;
+    }
+
+    function bondOpacity(bond) {
+      var own = validOpacity(bondOverrideFor(bond).opacity);
+
+      return own === null ? globalOpacity : own;
+    }
+
+    function withOpacity(svgText, opacity) {
+      return opacity < 0.999 && svgText
+        ? "<g opacity=\"" + opacity.toFixed(3) + "\">" + svgText + "</g>"
+        : svgText;
     }
 
     function isMetalElement(element) {
@@ -3869,6 +3941,8 @@
         return "";
       }
 
+      var toonRefl = style && typeof style.reflectanceOverride === "number" ? style.reflectanceOverride : reflectance;
+
       var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
 
       hull.forEach(function (p) {
@@ -3917,11 +3991,11 @@
 
       return "<g clip-path=\"url(#" + id + ")\">" +
           bandSvg +
-          (reflectance > 0
+          (toonRefl > 0
             ? "<ellipse cx=\"" + hlX.toFixed(2) + "\" cy=\"" + hlY.toFixed(2) +
               "\" rx=\"" + (r * 0.16 * highlightSize).toFixed(2) + "\" ry=\"" + (r * 0.1 * highlightSize).toFixed(2) +
               "\" transform=\"rotate(" + hlRot.toFixed(1) + " " + hlX.toFixed(2) + " " + hlY.toFixed(2) + ")\"" +
-              " fill=\"#ffffff\" fill-opacity=\"" + (0.9 * Math.min(1, reflectance)).toFixed(2) + "\"/>"
+              " fill=\"#ffffff\" fill-opacity=\"" + (0.9 * Math.min(1, toonRefl)).toFixed(2) + "\"/>"
             : "") +
         "</g>" +
         "<polygon points=\"" + pts + "\" fill=\"none\" stroke=\"" + ink + "\" stroke-width=\"" + inkWidth.toFixed(2) + "\" stroke-linejoin=\"round\"/>";
@@ -4618,7 +4692,7 @@
 
       labelAtoms.forEach(function (atom) {
         var text = atom.displayLabel || atom.label;
-        var style = styleForElement(atom.element);
+        var style = styleForAtom(atom);
         var atomBox = atomVisualBBox(atom);
         var candidates = makeLabelCandidates(atom, atomBox, text, labelFontSize);
 
@@ -4741,7 +4815,7 @@
         return "";
       }
 
-      var style = placement.style || styleForElement(atom.element);
+      var style = placement.style || styleForAtom(atom);
       var c = screenPoint(atom.cart);
 
       var leader = "";
@@ -4819,7 +4893,7 @@
         Two-colored bonds use the element color for every element
         (including C and H).
       */
-      var style = styleForElement(atom.element);
+      var style = styleForAtom(atom);
 
       if (fillMode === "shaded" || fillMode === "toon") {
         return atomBaseColor(style);
@@ -4835,10 +4909,12 @@
     */
     var cylinderCount = 0;
 
-    function bondStroke(color, ax, ay, bx, by, width) {
+    function bondStroke(color, ax, ay, bx, by, width, reflOverride) {
       if (fillMode !== "shaded") {
         return color;
       }
+
+      var thisBondReflectance = typeof reflOverride === "number" ? reflOverride : bondReflectance;
 
       var dx = bx - ax;
       var dy = by - ay;
@@ -4876,7 +4952,7 @@
         "<linearGradient id=\"" + id + "\" gradientUnits=\"userSpaceOnUse\"" +
           " x1=\"" + (mx + nx * h).toFixed(2) + "\" y1=\"" + (my + ny * h).toFixed(2) + "\"" +
           " x2=\"" + (mx - nx * h).toFixed(2) + "\" y2=\"" + (my - ny * h).toFixed(2) + "\">" +
-          gradientStopsSvg(cylinderGradientStops(color, highlightAt, litEdgeDark, farEdgeDark, shadingStrength, bondReflectance, highlightSize, diffuseMode)) +
+          gradientStopsSvg(cylinderGradientStops(color, highlightAt, litEdgeDark, farEdgeDark, shadingStrength, thisBondReflectance, highlightSize, diffuseMode)) +
         "</linearGradient>";
 
       return "url(#" + id + ")";
@@ -5118,11 +5194,17 @@
       );
 
       /* Metal bonds with their own color are never two-colored. */
-      var bondTwoColored = twoColoredBonds && !isMetalBond;
-      var thisBondColor = isMetalBond
+      var overrideBondColor = validColor(override.color);
+      var thisBondReflRaw = validReflectance(override.reflectance);
+      var thisBondRefl = thisBondReflRaw === null ? undefined : thisBondReflRaw;
+      /* per-bond two-colored override: true / false, otherwise the global rule */
+      var bondTwoColored = override.twoColored === true
+        ? true
+        : (override.twoColored === false ? false : twoColoredBonds && !isMetalBond && !overrideBondColor);
+      var thisBondColor = overrideBondColor || (isMetalBond
         ? metalBondColor
-        : (customMonoBondColor || bondColor);
-      var ownBondColor = isMetalBond || !!customMonoBondColor;
+        : (customMonoBondColor || bondColor));
+      var ownBondColor = isMetalBond || !!customMonoBondColor || !!overrideBondColor;
 
       var coreBondSvg = "";
 
@@ -5132,8 +5214,8 @@
 
         var colorA = bondCoreColorForAtom(a);
         var colorB = bondCoreColorForAtom(b);
-        var paintA = bondStroke(colorA, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth);
-        var paintB = bondStroke(colorB, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth);
+        var paintA = bondStroke(colorA, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth, thisBondRefl);
+        var paintB = bondStroke(colorB, paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth, thisBondRefl);
 
         /*
           Use butt caps for the two colored halves so the join in the middle
@@ -5168,7 +5250,7 @@
         var monoPaint = fillMode === "shaded"
           ? bondStroke(
               ownBondColor ? thisBondColor : mixColor(thisBondColor, "#ffffff", 0.4),
-              paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth
+              paCore.x, paCore.y, pbCore.x, pbCore.y, bondWidth, thisBondRefl
             )
           : thisBondColor;
 
@@ -5266,12 +5348,14 @@
       drawItems.push({
         layer: 10,
         z: (paCenter.z + pbCenter.z) / 2,
-        svg:
+        svg: withOpacity(
           haloBondSvg +
 
           bondShadowSvg +
 
-          coreBondSvg
+          coreBondSvg,
+          bondOpacity(bond)
+        )
       });
     });
 
@@ -5431,10 +5515,12 @@
       Atoms / ellipsoids.
     */
     atoms.forEach(function (atom) {
-      var style = styleForElement(atom.element);
+      var style = styleForAtom(atom);
       var color = atomOutlineColor(style);
       var axes = getAxesForAtom(atom);
       var centerProjected = screenPoint(atom.cart);
+      var thisAtomOpacity = atomOpacity(atom);
+      var firstAtomItem = drawItems.length;
       
       hitItems.push(
         makeAtomHitSvg(atom, centerProjected)
@@ -5603,6 +5689,13 @@
           z: centerProjected.z,
           svg: labelSvg(atom, placement)
         });
+      }
+
+      /* atom opacity: every item drawn for this atom (shape, rings, label) */
+      if (thisAtomOpacity < 0.999) {
+        for (var oi = firstAtomItem; oi < drawItems.length; oi++) {
+          drawItems[oi].svg = withOpacity(drawItems[oi].svg, thisAtomOpacity);
+        }
       }
     });
 

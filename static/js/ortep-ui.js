@@ -199,6 +199,10 @@
       ortep.options.atomModel = "ellipsoids";
     }
 
+    if (typeof ortep.options.globalOpacity !== "number") {
+      ortep.options.globalOpacity = 1;
+    }
+
     if (typeof ortep.options.ballScale !== "number") {
       ortep.options.ballScale = 1;
     }
@@ -335,7 +339,7 @@
         bondShadows: false,
         labelSizeA: 0.22,
         showHydrogen: false,
-        showHeteroatomHydrogen: false
+        showHeteroatomHydrogen: true
       }
     },
     fmPresentation: {
@@ -431,6 +435,7 @@
     plotBackground: { type: "choice", values: PLOT_BACKGROUNDS, fallback: "auto" },
     atomModel: { type: "choice", values: ATOM_MODELS, fallback: "ellipsoids" },
     ballScale: { type: "number", min: 0.3, max: 2, fallback: 1 },
+    globalOpacity: { type: "number", min: 0.05, max: 1, fallback: 1 },
     radiusOverrides: { type: "radii", fallback: {} },
     pngScale: { type: "choice", values: [1, 2, 3, 4], fallback: 3 },
     carbonAsBalls: { type: "boolean", fallback: false },
@@ -1205,6 +1210,12 @@
     if (value) {
       value.textContent = Number(options.ballScale || 1).toFixed(2) + "×";
     }
+
+    var opacityValue = $("ortep-opacity-value");
+
+    if (opacityValue) {
+      opacityValue.textContent = Math.round(100 * (Number(options.globalOpacity) || 1)) + "%";
+    }
   }
 
   function applyColorSettings(options) {
@@ -1830,6 +1841,7 @@
     updateBondColorControls(options);
     updatePngScaleLabels(ortep);
     setValue("ortep-input-ball-scale", options.ballScale);
+    setValue("ortep-input-opacity", options.globalOpacity);
     updateAtomModelVisibility(options);
     setChecked("ortep-opt-inner-lines-c", options.innerLinesOnCarbon);
     renderColorEditor(state);
@@ -1991,6 +2003,7 @@
     }
 
     options.ballScale = numericControlValue("ortep-input-ball-scale", 1);
+    options.globalOpacity = Math.max(0.05, Math.min(1, numericControlValue("ortep-input-opacity", 1)));
 
     var plotBackgroundSelect = $("ortep-select-plot-background");
 
@@ -2970,6 +2983,7 @@
       metalBondColor: ortep.options.metalBondColor,
       atomModel: ortep.options.atomModel,
       ballScale: ortep.options.ballScale,
+      globalOpacity: ortep.options.globalOpacity,
       ellipsoidStyle: ortep.options.ellipsoidStyle,
       innerLinesOnCarbon: ortep.options.innerLinesOnCarbon,
       width: 1100,
@@ -3004,6 +3018,8 @@
     if (box) {
       box.innerHTML = svg;
       box.classList.toggle("ortep-plot-dark", effectivePlotBackground(ortep.options) === "dark");
+      applySelectionOverlay(state);
+      renderSelectionBar(state);
     }
 
     var renderedSvg = box ? box.querySelector("svg") : null;
@@ -3849,6 +3865,16 @@
       });
     }
 
+    var opacityInput = $("ortep-input-opacity");
+
+    if (opacityInput) {
+      opacityInput.addEventListener("input", function () {
+        readControlsToState(state);
+        updateAtomModelVisibility(ensureState(state).options);
+        queueRender();
+      });
+    }
+
     ["ortep-select-color-scheme", "ortep-select-fill-mode", "ortep-select-ellipsoid-style", "ortep-opt-inner-lines-c", "ortep-select-plot-background", "ortep-select-atom-model", "ortep-select-line-color", "ortep-select-label-color", "ortep-opt-carbon-balls", "ortep-opt-ball-lines"].forEach(function (id) {
       var el = $(id);
 
@@ -4656,6 +4682,488 @@
     }
   }
 
+  /* -------------------------------------------------
+     Selection (atoms and bonds) for per-item color and opacity
+     ------------------------------------------------- */
+
+  var SELECTION_ACCENT = "#f97316";
+
+  function selectionList(state) {
+    var ortep = ensureState(state);
+    var fragment = ortep.fragment;
+
+    if (!Array.isArray(ortep.selection) || !fragment) {
+      ortep.selection = [];
+      return ortep.selection;
+    }
+
+    /* filter in place: callers keep a reference to this array */
+    for (var i = ortep.selection.length - 1; i >= 0; i--) {
+      var item = ortep.selection[i];
+      var ok = item && (
+        (item.type === "atom" && findAtomByKey(fragment, item.key)) ||
+        (item.type === "bond" && findBondByKey(fragment, item.key))
+      );
+
+      if (!ok) {
+        ortep.selection.splice(i, 1);
+      }
+    }
+
+    return ortep.selection;
+  }
+
+  function selectionIndex(state, item) {
+    var list = selectionList(state);
+
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].type === item.type && list[i].key === item.key) {
+        return i;
+      }
+    }
+
+    return -1;
+  }
+
+  function setSelection(state, items) {
+    ensureState(state).selection = (items || []).filter(function (item) {
+      return item && (item.type === "atom" || item.type === "bond");
+    }).map(function (item) {
+      return { type: item.type, key: item.key };
+    });
+  }
+
+  function toggleSelection(state, item) {
+    var list = selectionList(state);
+    var index = selectionIndex(state, item);
+
+    if (index >= 0) {
+      list.splice(index, 1);
+    } else {
+      list.push({ type: item.type, key: item.key });
+    }
+  }
+
+  function removeFromSelection(state, item) {
+    var index = selectionIndex(state, item);
+
+    if (index >= 0) {
+      selectionList(state).splice(index, 1);
+    }
+  }
+
+  /* Marks the selection in the displayed plot only (not in the exported SVG/PNG). */
+  function applySelectionOverlay(state) {
+    var box = $("ortep-svg-output");
+    var svg = box ? box.querySelector("svg") : null;
+
+    if (!svg) {
+      return;
+    }
+
+    var old = svg.querySelector(".ortep-selection-layer");
+
+    if (old && old.parentNode) {
+      old.parentNode.removeChild(old);
+    }
+
+    var list = selectionList(state);
+    var atoms = {};
+    var bonds = {};
+
+    list.forEach(function (item) {
+      (item.type === "atom" ? atoms : bonds)[item.key] = true;
+    });
+
+    if (!list.length) {
+      return;
+    }
+
+    var ns = "http://www.w3.org/2000/svg";
+    var layer = document.createElementNS(ns, "g");
+
+    layer.setAttribute("class", "ortep-selection-layer");
+    layer.setAttribute("pointer-events", "none");
+
+    Array.prototype.forEach.call(svg.querySelectorAll(".ortep-hit-layer [data-bond-key]"), function (line) {
+      if (!bonds[line.getAttribute("data-bond-key")]) {
+        return;
+      }
+
+      var mark = document.createElementNS(ns, "line");
+
+      ["x1", "y1", "x2", "y2"].forEach(function (a) {
+        mark.setAttribute(a, line.getAttribute(a));
+      });
+      mark.setAttribute("stroke", SELECTION_ACCENT);
+      mark.setAttribute("stroke-opacity", "0.45");
+      mark.setAttribute("stroke-width", "11");
+      mark.setAttribute("stroke-linecap", "round");
+      layer.appendChild(mark);
+    });
+
+    Array.prototype.forEach.call(svg.querySelectorAll(".ortep-hit-layer [data-atom-key]"), function (circle) {
+      if (!atoms[circle.getAttribute("data-atom-key")]) {
+        return;
+      }
+
+      var mark = document.createElementNS(ns, "circle");
+
+      mark.setAttribute("cx", circle.getAttribute("cx"));
+      mark.setAttribute("cy", circle.getAttribute("cy"));
+      mark.setAttribute("r", (Number(circle.getAttribute("r")) * 0.85).toFixed(2));
+      mark.setAttribute("fill", "none");
+      mark.setAttribute("stroke", SELECTION_ACCENT);
+      mark.setAttribute("stroke-width", "3");
+      mark.setAttribute("stroke-dasharray", "5 3");
+      layer.appendChild(mark);
+    });
+
+    var hit = svg.querySelector(".ortep-hit-layer");
+
+    svg.insertBefore(layer, hit || null);
+  }
+
+  function overridesFor(state, item) {
+    var display = ensureState(state).displayOptions;
+    var store = item.type === "atom" ? display.atomOverrides : display.bondOverrides;
+
+    store[item.key] = store[item.key] || {};
+    return store[item.key];
+  }
+
+  function clearOverrideProperty(state, item, prop) {
+    var display = ensureState(state).displayOptions;
+    var store = item.type === "atom" ? display.atomOverrides : display.bondOverrides;
+    var ov = store[item.key];
+
+    if (!ov) {
+      return;
+    }
+
+    delete ov[prop];
+
+    if (!Object.keys(ov).length) {
+      delete store[item.key];
+    }
+  }
+
+  function selectionItemName(state, item) {
+    var fragment = ensureState(state).fragment;
+
+    if (item.type === "atom") {
+      var atom = findAtomByKey(fragment, item.key);
+      return atom ? (atom.displayLabel || atom.label) : "?";
+    }
+
+    var bond = findBondByKey(fragment, item.key);
+
+    if (!bond) {
+      return "?";
+    }
+
+    var a = findAtomByKey(fragment, bond.atom1Key);
+    var b = findAtomByKey(fragment, bond.atom2Key);
+
+    return (a ? (a.displayLabel || a.label) : "?") + "–" + (b ? (b.displayLabel || b.label) : "?");
+  }
+
+  function defaultColorFor(state, item) {
+    var ortep = ensureState(state);
+
+    if (item.type === "atom") {
+      var atom = findAtomByKey(ortep.fragment, item.key);
+      var style = atom && CIFLord.Elements && CIFLord.Elements.styleForElement
+        ? CIFLord.Elements.styleForElement(atom.element)
+        : null;
+
+      return style && /^#[0-9a-f]{6}$/i.test(style.baseColor || "") ? style.baseColor : "#808080";
+    }
+
+    var custom = ortep.options.bondColorCustom;
+
+    return /^#[0-9a-f]{6}$/i.test(custom || "") ? custom : "#808080";
+  }
+
+  function renderSelectionBar(state) {
+    var bar = $("ortep-selection-bar");
+
+    if (!bar) {
+      return;
+    }
+
+    var ortep = ensureState(state);
+    var list = selectionList(state);
+
+    bar.hidden = !list.length;
+
+    if (!list.length) {
+      return;
+    }
+
+    var nAtoms = list.filter(function (i) { return i.type === "atom"; }).length;
+    var nBonds = list.length - nAtoms;
+    var summary = list.length === 1
+      ? (list[0].type === "atom" ? "Atom " : "Bond ") + selectionItemName(state, list[0])
+      : [nAtoms ? nAtoms + (nAtoms === 1 ? " atom" : " atoms") : "", nBonds ? nBonds + (nBonds === 1 ? " bond" : " bonds") : ""]
+          .filter(Boolean).join(", ") + " selected";
+
+    $("ortep-selection-summary").textContent = summary;
+
+    var display = ortep.displayOptions;
+    var ovOf = function (item) {
+      return (item.type === "atom" ? display.atomOverrides : display.bondOverrides)[item.key] || {};
+    };
+
+    var first = list[0];
+    var firstOv = ovOf(first);
+    var colorInput = $("ortep-selection-color");
+
+    if (colorInput && document.activeElement !== colorInput) {
+      colorInput.value = /^#[0-9a-f]{6}$/i.test(firstOv.color || "") ? firstOv.color : defaultColorFor(state, first);
+    }
+
+    var opacities = list.map(function (item) {
+      var v = Number(ovOf(item).opacity);
+      return isFinite(v) && ovOf(item).opacity !== undefined ? v : null;
+    });
+    var set = opacities.filter(function (v) { return v !== null; });
+    var same = set.length === opacities.length && set.every(function (v) { return Math.abs(v - set[0]) < 1e-6; });
+    var opacityInput = $("ortep-selection-opacity");
+    var opacityValue = $("ortep-selection-opacity-value");
+
+    if (opacityInput && document.activeElement !== opacityInput) {
+      opacityInput.value = set.length ? set[0] : (ortep.options.globalOpacity || 1);
+    }
+
+    if (opacityValue) {
+      opacityValue.textContent = !set.length ? "auto" : (same ? Math.round(set[0] * 100) + "%" : "mixed");
+    }
+
+    /* reflectance: only where a highlight is drawn */
+    var glossGroup = $("ortep-selection-gloss-group");
+    var fill = ortep.options.fillMode;
+
+    if (glossGroup) {
+      glossGroup.hidden = !(fill === "shaded" || fill === "toon");
+    }
+
+    var refls = list.map(function (item) {
+      var raw = ovOf(item).reflectance;
+      var v = Number(raw);
+      return raw !== undefined && raw !== null && raw !== "" && isFinite(v) ? v : null;
+    });
+    var reflSet = refls.filter(function (v) { return v !== null; });
+    var reflSame = reflSet.length === refls.length && reflSet.every(function (v) { return Math.abs(v - reflSet[0]) < 1e-6; });
+    var reflInput = $("ortep-selection-reflectance");
+    var reflValue = $("ortep-selection-reflectance-value");
+    var styleRefl = nAtoms ? (ortep.options.reflectance != null ? ortep.options.reflectance : 1)
+      : (ortep.options.bondReflectance != null ? ortep.options.bondReflectance : 1);
+
+    if (reflInput && document.activeElement !== reflInput) {
+      reflInput.value = reflSet.length ? reflSet[0] : styleRefl;
+    }
+
+    if (reflValue) {
+      reflValue.textContent = !reflSet.length ? "auto" : (reflSame ? Math.round(reflSet[0] * 100) + "%" : "mixed");
+    }
+
+    /* line style: bonds only */
+    var lineSelect = $("ortep-selection-line");
+
+    if (lineSelect) {
+      var bondItems = list.filter(function (i) { return i.type === "bond"; });
+      var styles = bondItems.map(function (item) {
+        var st = ovOf(item).style;
+        return st === "solid" || st === "dashed" ? st : "auto";
+      });
+      var mixed = styles.some(function (st) { return st !== styles[0]; });
+
+      lineSelect.disabled = !bondItems.length;
+      lineSelect.querySelector("option[value=mixed]").hidden = !mixed;
+      lineSelect.value = !bondItems.length ? "auto" : (mixed ? "mixed" : styles[0]);
+    }
+
+    var twoSelect = $("ortep-selection-two-colored");
+
+    if (twoSelect) {
+      var bondList = list.filter(function (i) { return i.type === "bond"; });
+      var modes = bondList.map(function (item) {
+        var tc = ovOf(item).twoColored;
+        return tc === true ? "two" : (tc === false ? "one" : "auto");
+      });
+      var mixedModes = modes.some(function (m) { return m !== modes[0]; });
+
+      twoSelect.disabled = !bondList.length;
+      twoSelect.querySelector("option[value=mixed]").hidden = !mixedModes;
+      twoSelect.value = !bondList.length ? "auto" : (mixedModes ? "mixed" : modes[0]);
+    }
+
+    var addBonds = $("ortep-selection-add-bonds");
+
+    if (addBonds) {
+      addBonds.disabled = !nAtoms;
+    }
+  }
+
+  function refreshAfterSelectionEdit(state) {
+    renderSvgOnly(state);
+    renderOverrideTables(state);
+    renderSelectedOverride(state);
+  }
+
+  function bindSelectionBar(state) {
+    var colorInput = $("ortep-selection-color");
+    var opacityInput = $("ortep-selection-opacity");
+    var addBonds = $("ortep-selection-add-bonds");
+    var clear = $("ortep-selection-clear");
+    var reflInput = $("ortep-selection-reflectance");
+    var lineSelect = $("ortep-selection-line");
+
+    if (reflInput) {
+      reflInput.addEventListener("input", function () {
+        var v = Math.max(0, Math.min(1.5, Number(reflInput.value)));
+
+        if (!isFinite(v)) {
+          return;
+        }
+
+        selectionList(state).forEach(function (item) {
+          overridesFor(state, item).reflectance = v;
+        });
+        refreshAfterSelectionEdit(state);
+      });
+    }
+
+
+    if (lineSelect) {
+      lineSelect.addEventListener("change", function () {
+        var value = lineSelect.value;
+
+        if (value === "mixed") {
+          return;
+        }
+
+        selectionList(state).forEach(function (item) {
+          if (item.type !== "bond") {
+            return;
+          }
+
+          if (value === "auto") {
+            clearOverrideProperty(state, item, "style");
+          } else {
+            overridesFor(state, item).style = value;
+          }
+        });
+        refreshAfterSelectionEdit(state);
+      });
+    }
+
+    if (colorInput) {
+      colorInput.addEventListener("input", function () {
+        selectionList(state).forEach(function (item) {
+          var ov = overridesFor(state, item);
+
+          ov.color = colorInput.value.toLowerCase();
+
+          /* a bond with its own color is drawn in that one color */
+          if (item.type === "bond" && ov.twoColored === true) {
+            delete ov.twoColored;
+          }
+        });
+        refreshAfterSelectionEdit(state);
+      });
+    }
+
+    var twoSelect = $("ortep-selection-two-colored");
+
+    if (twoSelect) {
+      twoSelect.addEventListener("change", function () {
+        var value = twoSelect.value;
+
+        if (value === "mixed") {
+          return;
+        }
+
+        selectionList(state).forEach(function (item) {
+          if (item.type !== "bond") {
+            return;
+          }
+
+          if (value === "auto") {
+            clearOverrideProperty(state, item, "twoColored");
+          } else if (value === "two") {
+            overridesFor(state, item).twoColored = true;
+            clearOverrideProperty(state, item, "color");
+          } else {
+            overridesFor(state, item).twoColored = false;
+          }
+        });
+        refreshAfterSelectionEdit(state);
+      });
+    }
+
+    /* one Reset: all individual settings of the selection except visibility */
+    var resetAll = $("ortep-selection-reset");
+
+    if (resetAll) {
+      resetAll.addEventListener("click", function () {
+        selectionList(state).forEach(function (item) {
+          ["color", "opacity", "reflectance", "style", "twoColored", "label"].forEach(function (prop) {
+            clearOverrideProperty(state, item, prop);
+          });
+        });
+        refreshAfterSelectionEdit(state);
+      });
+    }
+
+    if (opacityInput) {
+      opacityInput.addEventListener("input", function () {
+        var v = Math.max(0.05, Math.min(1, Number(opacityInput.value) || 1));
+
+        selectionList(state).forEach(function (item) {
+          overridesFor(state, item).opacity = v;
+        });
+        refreshAfterSelectionEdit(state);
+      });
+    }
+
+
+    if (addBonds) {
+      addBonds.addEventListener("click", function () {
+        var ortep = ensureState(state);
+        var atomKeys = {};
+
+        selectionList(state).forEach(function (item) {
+          if (item.type === "atom") {
+            atomKeys[item.key] = true;
+          }
+        });
+
+        (ortep.fragment && ortep.fragment.bonds || []).forEach(function (bond) {
+          if (atomKeys[bond.atom1Key] || atomKeys[bond.atom2Key]) {
+            var item = { type: "bond", key: bondKey(bond) };
+
+            if (selectionIndex(state, item) < 0) {
+              selectionList(state).push(item);
+            }
+          }
+        });
+
+        applySelectionOverlay(state);
+        renderSelectionBar(state);
+      });
+    }
+
+    if (clear) {
+      clear.addEventListener("click", function () {
+        setSelection(state, []);
+        applySelectionOverlay(state);
+        renderSelectionBar(state);
+      });
+    }
+  }
+
   function bindSvgSelection(state) {
     var svgBox = $("ortep-svg-output");
 
@@ -4670,12 +5178,53 @@
         return;
       }
 
-      var atomEl = event.target.closest("[data-atom-key]");
-      var bondEl = event.target.closest("[data-bond-key]");
-      var hbondEl = event.target.closest("[data-hbond-key]");
+      /*
+        The item under the pointer is taken at mousedown (pressItem): the
+        plot may have been redrawn in between, so event.target can be gone.
+      */
+      var press = ortep.pressItem || {};
+
+      ortep.pressItem = null;
+
+      var keyEl = function (attr, key) {
+        return key ? { getAttribute: function () { return key; } } : null;
+      };
+      var atomEl = event.target.closest("[data-atom-key]") || keyEl("data-atom-key", press.atomKey);
+      var bondEl = atomEl ? null : (event.target.closest("[data-bond-key]") || keyEl("data-bond-key", press.bondKey));
+      var hbondEl = event.target.closest("[data-hbond-key]") || keyEl("data-hbond-key", press.hbondKey);
 
       var useCommand = event.ctrlKey || event.metaKey;
       var useShift = event.shiftKey;
+      var useAlt = event.altKey && !useCommand && !useShift;
+
+      /* Alt-click (Option-click): add to / remove from the selection */
+      if (useAlt && (atomEl || bondEl)) {
+        event.preventDefault();
+
+        var altItem = atomEl
+          ? { type: "atom", key: atomEl.getAttribute("data-atom-key") }
+          : { type: "bond", key: bondEl.getAttribute("data-bond-key") };
+
+        toggleSelection(state, altItem);
+        ortep.selectedItem = { type: altItem.type, key: altItem.key };
+
+        applySelectionOverlay(state);
+        renderSelectionBar(state);
+        renderSelectedOverride(state);
+        return;
+      }
+
+      /* click on empty space: clear the selection */
+      if (!atomEl && !bondEl && !hbondEl) {
+        if (selectionList(state).length || ortep.selectedItem) {
+          setSelection(state, []);
+          ortep.selectedItem = null;
+          applySelectionOverlay(state);
+          renderSelectionBar(state);
+          renderSelectedOverride(state);
+        }
+        return;
+      }
 
       if (atomEl) {
         var atomKey = atomEl.getAttribute("data-atom-key");
@@ -4689,6 +5238,15 @@
           type: "atom",
           key: atomKey
         };
+
+        if (useCommand && !useShift) {
+          removeFromSelection(state, ortep.selectedItem);
+        } else {
+          setSelection(state, [ortep.selectedItem]);
+        }
+
+        applySelectionOverlay(state);
+        renderSelectionBar(state);
 
         if (useShift && useCommand) {
           event.preventDefault();
@@ -4742,6 +5300,10 @@
           key: selectedHydrogenBondKey
         };
 
+        setSelection(state, []);
+        applySelectionOverlay(state);
+        renderSelectionBar(state);
+
         if (useCommand) {
           event.preventDefault();
 
@@ -4765,6 +5327,15 @@
           type: "bond",
           key: selectedBondKey
         };
+
+        if (useCommand) {
+          removeFromSelection(state, ortep.selectedItem);
+        } else {
+          setSelection(state, [ortep.selectedItem]);
+        }
+
+        applySelectionOverlay(state);
+        renderSelectionBar(state);
 
         if (useCommand) {
           event.preventDefault();
@@ -4815,6 +5386,21 @@
         x: event.clientX,
         y: event.clientY
       };
+      ortep.pressPoint = {
+        x: event.clientX,
+        y: event.clientY
+      };
+
+      var t = event.target && event.target.closest ? event.target : null;
+      var atomHit = t && t.closest("[data-atom-key]");
+      var bondHit = t && t.closest("[data-bond-key]");
+      var hbondHit = t && t.closest("[data-hbond-key]");
+
+      ortep.pressItem = {
+        atomKey: atomHit ? atomHit.getAttribute("data-atom-key") : "",
+        bondKey: bondHit ? bondHit.getAttribute("data-bond-key") : "",
+        hbondKey: hbondHit ? hbondHit.getAttribute("data-hbond-key") : ""
+      };
 
       event.preventDefault();
     });
@@ -4826,12 +5412,24 @@
         return;
       }
 
+      /*
+        Rotation starts only after the pointer has moved more than 4 px from
+        where it was pressed; smaller movements belong to a click.
+      */
+      if (!ortep.dragMoved) {
+        var px = event.clientX - (ortep.pressPoint ? ortep.pressPoint.x : ortep.lastMouse.x);
+        var py = event.clientY - (ortep.pressPoint ? ortep.pressPoint.y : ortep.lastMouse.y);
+
+        if (Math.sqrt(px * px + py * py) <= 4) {
+          return;
+        }
+
+        ortep.dragMoved = true;
+        ortep.pressItem = null;
+      }
+
       var dx = event.clientX - ortep.lastMouse.x;
       var dy = event.clientY - ortep.lastMouse.y;
-
-      if (Math.abs(dx) + Math.abs(dy) > 2) {
-        ortep.dragMoved = true;
-      }
 
       ortep.lastMouse = {
         x: event.clientX,
@@ -4968,6 +5566,30 @@
     }
   }
 
+  /*
+    Diamond document: only what this plot can show is taken over: the
+    drawing style (sd-standard / fm-presentation when recognized, otherwise
+    the ciflordg classic profile), the orientation and the molecule shown in
+    the Diamond picture. Returns the name of the applied profile.
+  */
+  function applyDiamondPicture(state, picture) {
+    var key = picture && picture.profileKey && BUILTIN_PROFILES[picture.profileKey]
+      ? picture.profileKey
+      : "classic";
+    var profile = BUILTIN_PROFILES[key];
+
+    importProject(state, {
+      settings: profile.settings,
+      profile: { value: "builtin:" + key, name: profile.name },
+      componentAtomLabel: picture && picture.atomLabel ? picture.atomLabel : "",
+      hiddenLabels: picture && Array.isArray(picture.hiddenLabels) ? picture.hiddenLabels.slice() : [],
+      view: picture && picture.view ? { view: picture.view } : null,
+      initialized: false
+    });
+
+    return profile.name;
+  }
+
   /* inside ensureInitialized: molecule, overrides and H-bonds before the first fragment */
   function applyPendingProjectBeforeFragment(state) {
     var ortep = ensureState(state);
@@ -4979,6 +5601,14 @@
 
     if (saved.componentId && componentById(state, saved.componentId)) {
       ortep.options.componentId = saved.componentId;
+    } else if (saved.componentAtomLabel) {
+      var match = (ortep.components || []).filter(function (component) {
+        return (component.atomLabels || []).indexOf(saved.componentAtomLabel) >= 0;
+      })[0];
+
+      if (match) {
+        ortep.options.componentId = match.id;
+      }
     }
 
     ortep.displayOptions.atomOverrides = isPlainObject(saved.atomOverrides)
@@ -4999,7 +5629,34 @@
 
     ortep.pendingProject = null;
 
-    if (!saved || !saved.view || !ortep.viewState) {
+    if (!saved) {
+      return;
+    }
+
+    /* Diamond: atoms the Diamond picture leaves out (minor disorder part) */
+    if (Array.isArray(saved.hiddenLabels) && saved.hiddenLabels.length && ortep.fragment) {
+      var hidden = {};
+
+      saved.hiddenLabels.forEach(function (label) {
+        hidden[label] = true;
+      });
+
+      (ortep.fragment.atoms || []).forEach(function (atom) {
+        if (hidden[atom.sourceLabel || atom.label]) {
+          ortep.displayOptions.atomOverrides[atom.key] = Object.assign(
+            {},
+            ortep.displayOptions.atomOverrides[atom.key] || {},
+            { show: false }
+          );
+        }
+      });
+
+      renderOverrideTables(state);
+      renderSelectedOverride(state);
+      renderSvgOnly(state);
+    }
+
+    if (!saved.view || !ortep.viewState) {
       return;
     }
 
@@ -5034,6 +5691,7 @@
   CIFLord.OrtepUI = {
     exportProject: exportProject,
     importProject: importProject,
+    applyDiamondPicture: applyDiamondPicture,
 
     init: function (state) {
       applySettingsToOptions(ensureState(state).options, loadStoredSettings());
@@ -5044,6 +5702,7 @@
       bindResetButtons(state);
       bindDownloads(state);
       bindSvgSelection(state);
+      bindSelectionBar(state);
       bindMouseRotation(state);
 
       buildSegmentedControls();

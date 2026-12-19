@@ -520,6 +520,13 @@
       "_shelx_estimated_absorpt_T_max"
     ]);
 
+    /*
+      Structures read from a Diamond document: the refinement and data
+      collection rows are kept and marked instead of being left out.
+    */
+    var fromDiamond = state.sourceFormat === "diamond";
+    var NOT_IN_DIAMOND = "not in Diamond file";
+
     function add(labelHtml, valueHtml, labelText, valueText) {
       if (!isMissing(valueText !== undefined ? valueText : valueHtml)) {
         rows.push({
@@ -531,15 +538,33 @@
       }
     }
 
+    function addOrNote(labelHtml, valueHtml, labelText, valueText) {
+      var value = valueText !== undefined ? valueText : valueHtml;
+
+      if (!isMissing(value)) {
+        add(labelHtml, valueHtml, labelText, valueText);
+      } else if (fromDiamond) {
+        rows.push({
+          labelHtml: labelHtml,
+          valueHtml: "<i>" + NOT_IN_DIAMOND + "</i>",
+          labelText: labelText || stripHtml(labelHtml),
+          valueText: NOT_IN_DIAMOND,
+          missing: true
+        });
+      }
+    }
+
     add("empirical formula", escapeHtml(formatFormulaText(formula)), "empirical formula", formatFormulaText(formula));
     add("moiety formula", escapeHtml(formatFormulaText(moiety)), "moiety formula", formatFormulaText(moiety));
     add("formula weight", escapeHtml(formulaWeight));
 
-    add(labelWithUnit(state, "<i>T</i>", "K"), escapeHtml(temp), labelWithUnit(state, "T", "K"), temp);
+    addOrNote(labelWithUnit(state, "<i>T</i>", "K"), escapeHtml(temp), labelWithUnit(state, "T", "K"), temp);
 
     if (sizeMax || sizeMid || sizeMin) {
       var size = [sizeMax, sizeMid, sizeMin].filter(Boolean).join(" × ");
       add(labelWithUnit(state, "crystal size", "mm³"), escapeHtml(size), labelWithUnit(state, "crystal size", "mm³"), size);
+    } else {
+      addOrNote(labelWithUnit(state, "crystal size", "mm³"), "", labelWithUnit(state, "crystal size", "mm³"), "");
     }
 
     add("crystal system", escapeHtml(crystalSystem));
@@ -548,6 +573,9 @@
       var sgHtml = formatSpaceGroupHtml(spaceGroup, itNumber);
       var sgText = stripHtml(sgHtml);
       add("space group", sgHtml, "space group", sgText);
+    } else if (fromDiamond && itNumber) {
+      /* Diamond stores the number; the symbol is known only for common settings */
+      add("space group", "No. " + escapeHtml(itNumber) + " <i>(symbol not in Diamond file)</i>", "space group", "No. " + itNumber + " (symbol not in Diamond file)");
     }
 
     add(labelWithUnit(state, "<i>a</i>", "Å"), escapeHtml(getItem(state, ["_cell_length_a"])), labelWithUnit(state, "a", "Å"), getItem(state, ["_cell_length_a"]));
@@ -560,8 +588,8 @@
 
     add("<i>Z</i>", escapeHtml(getItem(state, ["_cell_formula_units_Z"])), "Z", getItem(state, ["_cell_formula_units_Z"]));
     add(labelWithUnit(state, "<i>ρ</i>", "g·cm⁻³"), escapeHtml(getItem(state, ["_exptl_crystal_density_diffrn"])), labelWithUnit(state, "ρ", "g·cm⁻³"), getItem(state, ["_exptl_crystal_density_diffrn"]));
-    add("<i>F</i>(000)", escapeHtml(getItem(state, ["_exptl_crystal_F_000"])), "F(000)", getItem(state, ["_exptl_crystal_F_000"]));
-    add(labelWithUnit(state, "<i>µ</i>", "mm⁻¹"), escapeHtml(getItem(state, ["_exptl_absorpt_coefficient_mu"])), labelWithUnit(state, "µ", "mm⁻¹"), getItem(state, ["_exptl_absorpt_coefficient_mu"]));
+    addOrNote("<i>F</i>(000)", escapeHtml(getItem(state, ["_exptl_crystal_F_000"])), "F(000)", getItem(state, ["_exptl_crystal_F_000"]));
+    addOrNote(labelWithUnit(state, "<i>µ</i>", "mm⁻¹"), escapeHtml(getItem(state, ["_exptl_absorpt_coefficient_mu"])), labelWithUnit(state, "µ", "mm⁻¹"), getItem(state, ["_exptl_absorpt_coefficient_mu"]));
 
     if (tMin || tMax) {
       add("<i>T</i><sub>min</sub> / <i>T</i><sub>max</sub>", escapeHtml((tMin || "?") + " / " + (tMax || "?")), "Tmin / Tmax", (tMin || "?") + " / " + (tMax || "?"));
@@ -570,6 +598,8 @@
     if (thetaMin || thetaMax) {
       var theta = typographicMinus(thetaMin || "?") + " - " + typographicMinus(thetaMax || "?");
       add(labelWithUnit(state, "<i>θ</i>-range", "°"), escapeHtml(theta), labelWithUnit(state, "θ-range", "°"), theta);
+    } else {
+      addOrNote(labelWithUnit(state, "<i>θ</i>-range", "°"), "", labelWithUnit(state, "θ-range", "°"), "");
     }
 
     var hkl = hklRange(state);
@@ -578,14 +608,16 @@
       add("<i>hkl</i>-range", escapeHtml(hkl), "hkl-range", hkl);
     }
 
-    add("measured refl.", escapeHtml(getItem(state, ["_diffrn_reflns_number"])), "measured refl.", getItem(state, ["_diffrn_reflns_number"]));
+    addOrNote("measured refl.", escapeHtml(getItem(state, ["_diffrn_reflns_number"])), "measured refl.", getItem(state, ["_diffrn_reflns_number"]));
 
     if (unique || rInt) {
       var uniqueText = (unique || "?") + (rInt ? " [" + rInt + "]" : "");
       add("unique refl. [<i>R</i><sub>int</sub>]", escapeHtml(uniqueText), "unique refl. [Rint]", uniqueText);
+    } else {
+      addOrNote("unique refl. [<i>R</i><sub>int</sub>]", "", "unique refl. [Rint]", "");
     }
 
-    add("observed refl. (<i>I</i> &gt; 2σ(<i>I</i>))", escapeHtml(getItem(state, ["_reflns_number_gt"])), "observed refl. (I > 2σ(I))", getItem(state, ["_reflns_number_gt"]));
+    addOrNote("observed refl. (<i>I</i> &gt; 2σ(<i>I</i>))", escapeHtml(getItem(state, ["_reflns_number_gt"])), "observed refl. (I > 2σ(I))", getItem(state, ["_reflns_number_gt"]));
 
     var reflns = getItem(state, ["_refine_ls_number_reflns", "_reflns_number_total"]);
     var restraints = getItem(state, ["_refine_ls_number_restraints"]);
@@ -594,18 +626,24 @@
     if (reflns || restraints || params) {
       var d = [reflns || "?", restraints || "?", params || "?"].join(" / ");
       add("data / restraints / param.", escapeHtml(d), "data / restraints / param.", d);
+    } else {
+      addOrNote("data / restraints / param.", "", "data / restraints / param.", "");
     }
 
-    add("goodness-of-fit (<i>F</i>²)", escapeHtml(getItem(state, ["_refine_ls_goodness_of_fit_ref"])), "goodness-of-fit (F²)", getItem(state, ["_refine_ls_goodness_of_fit_ref"]));
+    addOrNote("goodness-of-fit (<i>F</i>²)", escapeHtml(getItem(state, ["_refine_ls_goodness_of_fit_ref"])), "goodness-of-fit (F²)", getItem(state, ["_refine_ls_goodness_of_fit_ref"]));
 
     if (rGt || wrGt) {
       var rgtText = (rGt || "?") + " / " + (wrGt || "?");
       add("<i>R</i>1, <i>wR</i>2 (<i>I</i> &gt; 2σ(<i>I</i>))", escapeHtml(rgtText), "R1, wR2 (I > 2σ(I))", rgtText);
+    } else {
+      addOrNote("<i>R</i>1, <i>wR</i>2 (<i>I</i> &gt; 2σ(<i>I</i>))", "", "R1, wR2 (I > 2σ(I))", "");
     }
 
     if (rAll || wrAll) {
       var rallText = (rAll || "?") + " / " + (wrAll || "?");
       add("<i>R</i>1, <i>wR</i>2 (all data)", escapeHtml(rallText), "R1, wR2 (all data)", rallText);
+    } else {
+      addOrNote("<i>R</i>1, <i>wR</i>2 (all data)", "", "R1, wR2 (all data)", "");
     }
 
     if (flack) {
@@ -615,6 +653,8 @@
     if (diffMin || diffMax) {
       var diff = typographicMinus(diffMin || "?") + " / " + typographicMinus(diffMax || "?");
       add(labelWithUnit(state, "res. el. dens.", "e·Å⁻³"), escapeHtml(diff), labelWithUnit(state, "res. el. dens.", "e·Å⁻³"), diff);
+    } else {
+      addOrNote(labelWithUnit(state, "res. el. dens.", "e·Å⁻³"), "", labelWithUnit(state, "res. el. dens.", "e·Å⁻³"), "");
     }
 
     return rows;
