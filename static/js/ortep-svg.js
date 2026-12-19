@@ -3140,14 +3140,22 @@
 
     /*
       Per-atom / per-bond color and opacity (manual overrides) and the
-      global opacity. Atoms and bonds are independent: a bond without its
-      own opacity uses the global opacity (an atom's opacity does not
-      change its bonds; "+ bonds" in the selection bar selects them too).
+      opacity per element (element editor). An atom without its own opacity
+      uses its element's; a bond without its own opacity takes the lower
+      element opacity when both of its atoms have one (C-C fades with C,
+      C-N only if N has an element opacity too). An individual
+      atom opacity does not change its bonds ("+ bonds" selects them too).
       Labels follow their atom.
     */
-    var globalOpacity = isFinite(Number(options.globalOpacity))
-      ? Math.max(0.05, Math.min(1, Number(options.globalOpacity)))
-      : 1;
+    var elementOpacities = options.elementOpacity && typeof options.elementOpacity === "object"
+      ? options.elementOpacity
+      : {};
+
+    function elementOpacity(element) {
+      var v = Number(elementOpacities[element]);
+
+      return isFinite(v) && v > 0 ? Math.max(0.05, Math.min(1, v)) : 1;
+    }
 
     function validColor(value) {
       return typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value.toLowerCase() : "";
@@ -3192,13 +3200,21 @@
     function atomOpacity(atom) {
       var own = validOpacity(atomOverrideFor(atom).opacity);
 
-      return own === null ? globalOpacity : own;
+      return own === null ? elementOpacity(atom.element) : own;
     }
 
-    function bondOpacity(bond) {
+    function bondOpacity(bond, a, b) {
       var own = validOpacity(bondOverrideFor(bond).opacity);
 
-      return own === null ? globalOpacity : own;
+      if (own !== null) {
+        return own;
+      }
+
+      /* only when both elements have an element opacity (C-C, not C-N) */
+      var oa = a ? elementOpacity(a.element) : 1;
+      var ob = b ? elementOpacity(b.element) : 1;
+
+      return oa < 1 && ob < 1 ? Math.min(oa, ob) : 1;
     }
 
     function withOpacity(svgText, opacity) {
@@ -5354,7 +5370,7 @@
           bondShadowSvg +
 
           coreBondSvg,
-          bondOpacity(bond)
+          bondOpacity(bond, a, b)
         )
       });
     });

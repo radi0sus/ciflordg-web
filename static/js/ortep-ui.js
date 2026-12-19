@@ -199,8 +199,8 @@
       ortep.options.atomModel = "ellipsoids";
     }
 
-    if (typeof ortep.options.globalOpacity !== "number") {
-      ortep.options.globalOpacity = 1;
+    if (!ortep.options.opacityOverrides || typeof ortep.options.opacityOverrides !== "object") {
+      ortep.options.opacityOverrides = {};
     }
 
     if (typeof ortep.options.ballScale !== "number") {
@@ -435,8 +435,9 @@
     plotBackground: { type: "choice", values: PLOT_BACKGROUNDS, fallback: "auto" },
     atomModel: { type: "choice", values: ATOM_MODELS, fallback: "ellipsoids" },
     ballScale: { type: "number", min: 0.3, max: 2, fallback: 1 },
-    globalOpacity: { type: "number", min: 0.05, max: 1, fallback: 1 },
+
     radiusOverrides: { type: "radii", fallback: {} },
+    opacityOverrides: { type: "opacities", fallback: {} },
     pngScale: { type: "choice", values: [1, 2, 3, 4], fallback: 3 },
     carbonAsBalls: { type: "boolean", fallback: false },
     ballLines: { type: "boolean", fallback: false },
@@ -493,6 +494,26 @@
       }
 
       return /^#[0-9a-fA-F]{6}$/.test(String(value)) ? String(value).toLowerCase() : undefined;
+    }
+
+    if (spec.type === "opacities") {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return undefined;
+      }
+
+      var opacities = {};
+
+      Object.keys(value).forEach(function (el) {
+        var name = String(el).replace(/[^A-Za-z]/g, "");
+        var o = Number(value[el]);
+
+        if (name && name.length <= 3 && isFinite(o) && o >= 0.05 && o < 1) {
+          name = name.charAt(0).toUpperCase() + name.slice(1).toLowerCase();
+          opacities[name] = Math.round(o * 100) / 100;
+        }
+      });
+
+      return opacities;
     }
 
     if (spec.type === "radii") {
@@ -1210,12 +1231,6 @@
     if (value) {
       value.textContent = Number(options.ballScale || 1).toFixed(2) + "×";
     }
-
-    var opacityValue = $("ortep-opacity-value");
-
-    if (opacityValue) {
-      opacityValue.textContent = Math.round(100 * (Number(options.globalOpacity) || 1)) + "%";
-    }
   }
 
   function applyColorSettings(options) {
@@ -1262,6 +1277,10 @@
       seen[el] = true;
     });
 
+    Object.keys(ortep.options.opacityOverrides || {}).forEach(function (el) {
+      seen[el] = true;
+    });
+
     return Object.keys(seen).sort(function (a, b) {
       return atomicNumber(b) - atomicNumber(a) || (a < b ? -1 : 1);
     });
@@ -1283,6 +1302,7 @@
       options.colorScheme,
       options.colorOverrides || {},
       options.radiusOverrides || {},
+      options.opacityOverrides || {},
       options.atomModel,
       options.carbonAsBalls
     ]);
@@ -1310,11 +1330,12 @@
     var elements = colorEditorElements(state);
     var overrides = ortep.options.colorOverrides || {};
     var radiusOverrides = ortep.options.radiusOverrides || {};
+    var opacityOverrides = ortep.options.opacityOverrides || {};
     var withRadius = ortep.options.atomModel === "balls" || ortep.options.carbonAsBalls === true;
     var summary = $("ortep-color-editor-summary");
 
     if (summary) {
-      summary.textContent = withRadius ? "Edit element colors & radii" : "Edit element colors";
+      summary.textContent = withRadius ? "Edit element colors, radii & opacity" : "Edit element colors & opacity";
     }
 
     if (!elements.length) {
@@ -1331,8 +1352,10 @@
         ? overrides[el]
         : CIFLord.Elements.baseColorForElement(el, ortep.options.colorScheme);
       var radius = radiusOverrides[el] || CIFLord.Elements.schemeBallRadius(el);
+      var isOpacityOverride = typeof opacityOverrides[el] === "number";
+      var opacityPercent = isOpacityOverride ? Math.round(opacityOverrides[el] * 100) : 100;
 
-      return "<div class=\"ortep-color-row" + (isOverride ? " is-override" : "") + (isRadiusOverride ? " is-radius-override" : "") + "\">" +
+      return "<div class=\"ortep-color-row" + (isOverride ? " is-override" : "") + (isRadiusOverride ? " is-radius-override" : "") + (isOpacityOverride ? " is-opacity-override" : "") + "\">" +
         "<input type=\"color\" data-ortep-color-el=\"" + escapeHtml(el) + "\" value=\"" + escapeHtml(color) + "\" aria-label=\"Color of " + escapeHtml(el) + "\">" +
         "<span class=\"ortep-color-el\">" + escapeHtml(el) + "</span>" +
         "<span class=\"ortep-color-hex\">" + escapeHtml(color) + "</span>" +
@@ -1340,7 +1363,9 @@
           ? "<input type=\"number\" class=\"ortep-radius-input\" data-ortep-radius-el=\"" + escapeHtml(el) + "\" value=\"" + Number(radius).toFixed(2) + "\" min=\"0.05\" max=\"2\" step=\"0.01\" aria-label=\"Ball radius of " + escapeHtml(el) + " in Å\" title=\"Ball radius (Å); default " + Number(CIFLord.Elements.schemeBallRadius(el)).toFixed(2) + " Å\">" +
             "<span class=\"ortep-radius-unit\">Å</span>"
           : "") +
-        "<button type=\"button\" class=\"ortep-color-reset\" data-ortep-color-reset=\"" + escapeHtml(el) + "\" title=\"Back to scheme color" + (withRadius ? " and default radius" : "") + "\"" + (isOverride || isRadiusOverride ? "" : " hidden") + ">↺</button>" +
+        "<input type=\"number\" class=\"ortep-opacity-input\" data-ortep-opacity-el=\"" + escapeHtml(el) + "\" value=\"" + opacityPercent + "\" min=\"5\" max=\"100\" step=\"5\" aria-label=\"Opacity of " + escapeHtml(el) + " in %\" title=\"Opacity of all " + escapeHtml(el) + " atoms (%); bonds between two atoms that both have an element opacity take the lower value\">" +
+        "<span class=\"ortep-radius-unit\">%</span>" +
+        "<button type=\"button\" class=\"ortep-color-reset\" data-ortep-color-reset=\"" + escapeHtml(el) + "\" title=\"Back to scheme color" + (withRadius ? ", default radius" : "") + " and full opacity\"" + (isOverride || isRadiusOverride || isOpacityOverride ? "" : " hidden") + ">↺</button>" +
       "</div>";
     }).join("");
   }
@@ -1841,7 +1866,6 @@
     updateBondColorControls(options);
     updatePngScaleLabels(ortep);
     setValue("ortep-input-ball-scale", options.ballScale);
-    setValue("ortep-input-opacity", options.globalOpacity);
     updateAtomModelVisibility(options);
     setChecked("ortep-opt-inner-lines-c", options.innerLinesOnCarbon);
     renderColorEditor(state);
@@ -2003,7 +2027,6 @@
     }
 
     options.ballScale = numericControlValue("ortep-input-ball-scale", 1);
-    options.globalOpacity = Math.max(0.05, Math.min(1, numericControlValue("ortep-input-opacity", 1)));
 
     var plotBackgroundSelect = $("ortep-select-plot-background");
 
@@ -2983,7 +3006,7 @@
       metalBondColor: ortep.options.metalBondColor,
       atomModel: ortep.options.atomModel,
       ballScale: ortep.options.ballScale,
-      globalOpacity: ortep.options.globalOpacity,
+      elementOpacity: ortep.options.opacityOverrides,
       ellipsoidStyle: ortep.options.ellipsoidStyle,
       innerLinesOnCarbon: ortep.options.innerLinesOnCarbon,
       width: 1100,
@@ -3729,10 +3752,37 @@
     }
   }
 
+  /*
+    Individual style settings of atoms and bonds (selection bar, Shift-click
+    labels). A whole new style (profile, defaults, imported settings) starts
+    from the style alone; visibility (hidden atoms/bonds) is kept.
+  */
+  var INDIVIDUAL_STYLE_PROPS = ["color", "opacity", "reflectance", "style", "twoColored", "label"];
+
+  function clearIndividualStyles(state) {
+    var display = ensureState(state).displayOptions;
+
+    [display.atomOverrides, display.bondOverrides].forEach(function (store) {
+      Object.keys(store || {}).forEach(function (key) {
+        var ov = store[key];
+
+        INDIVIDUAL_STYLE_PROPS.forEach(function (prop) {
+          delete ov[prop];
+        });
+
+        if (!Object.keys(ov).length) {
+          delete store[key];
+        }
+      });
+    });
+  }
+
   function replaceAllSettings(state, settings, message) {
     var ortep = ensureState(state);
     var previousAddH = ortep.options.addMissingHydrogenAtoms;
     var merged = defaultSettings();
+
+    clearIndividualStyles(state);
 
     /* The PNG resolution is an export preference: profiles without it keep the current one. */
     merged.pngScale = ortep.options.pngScale || merged.pngScale;
@@ -3865,16 +3915,6 @@
       });
     }
 
-    var opacityInput = $("ortep-input-opacity");
-
-    if (opacityInput) {
-      opacityInput.addEventListener("input", function () {
-        readControlsToState(state);
-        updateAtomModelVisibility(ensureState(state).options);
-        queueRender();
-      });
-    }
-
     ["ortep-select-color-scheme", "ortep-select-fill-mode", "ortep-select-ellipsoid-style", "ortep-opt-inner-lines-c", "ortep-select-plot-background", "ortep-select-atom-model", "ortep-select-line-color", "ortep-select-label-color", "ortep-opt-carbon-balls", "ortep-opt-ball-lines"].forEach(function (id) {
       var el = $(id);
 
@@ -3895,6 +3935,39 @@
       editor.addEventListener("input", function (event) {
         var input = event.target;
         var radiusEl = input && input.getAttribute && input.getAttribute("data-ortep-radius-el");
+        var opacityEl = input && input.getAttribute && input.getAttribute("data-ortep-opacity-el");
+
+        if (opacityEl) {
+          var pct = Number(input.value);
+
+          if (!isFinite(pct) || pct < 5 || pct > 100) {
+            return;
+          }
+
+          var oopts = ensureState(state).options;
+          var opacityRow = input.closest(".ortep-color-row");
+
+          if (pct >= 100) {
+            delete oopts.opacityOverrides[opacityEl];
+          } else {
+            oopts.opacityOverrides[opacityEl] = Math.round(pct) / 100;
+          }
+
+          if (opacityRow) {
+            opacityRow.classList.toggle("is-opacity-override", pct < 100);
+
+            var opacityReset = opacityRow.querySelector(".ortep-color-reset");
+
+            if (opacityReset && pct < 100) {
+              opacityReset.hidden = false;
+            }
+          }
+
+          lastColorEditorSignature = colorEditorSignature(state);
+          scheduleSaveSettings(state);
+          queueRender();
+          return;
+        }
 
         if (radiusEl) {
           var r = Number(input.value);
@@ -3972,6 +4045,8 @@
         if (ortep.options.atomModel === "balls") {
           delete ortep.options.radiusOverrides[button.getAttribute("data-ortep-color-reset")];
         }
+
+        delete ortep.options.opacityOverrides[button.getAttribute("data-ortep-color-reset")];
         renderColorEditor(state);
         scheduleSaveSettings(state);
         queueRender();
@@ -3986,6 +4061,7 @@
 
         resetOptions.colorOverrides = {};
         resetOptions.radiusOverrides = {};
+        resetOptions.opacityOverrides = {};
         renderColorEditor(state);
         scheduleSaveSettings(state);
         queueRender();
@@ -4933,7 +5009,7 @@
     var opacityValue = $("ortep-selection-opacity-value");
 
     if (opacityInput && document.activeElement !== opacityInput) {
-      opacityInput.value = set.length ? set[0] : (ortep.options.globalOpacity || 1);
+      opacityInput.value = set.length ? set[0] : 1;
     }
 
     if (opacityValue) {
@@ -5109,7 +5185,7 @@
     if (resetAll) {
       resetAll.addEventListener("click", function () {
         selectionList(state).forEach(function (item) {
-          ["color", "opacity", "reflectance", "style", "twoColored", "label"].forEach(function (prop) {
+          INDIVIDUAL_STYLE_PROPS.forEach(function (prop) {
             clearOverrideProperty(state, item, prop);
           });
         });

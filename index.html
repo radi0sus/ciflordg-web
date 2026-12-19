@@ -573,7 +573,7 @@
                 <span>Color</span>
                 <input id="ortep-selection-color" type="color" value="#808080">
               </label>
-              <label class="ortep-selection-field ortep-selection-opacity" title="Opacity of the selected atoms and bonds (overrides the global opacity)">
+              <label class="ortep-selection-field ortep-selection-opacity" title="Opacity of the selected atoms and bonds (overrides the element opacity)">
                 <span>Opacity</span>
                 <input id="ortep-selection-opacity" type="range" min="0.05" max="1" step="0.05" value="1">
                 <span id="ortep-selection-opacity-value" class="ortep-slider-value">auto</span>
@@ -725,14 +725,6 @@
                       <span id="ortep-ball-scale-value" class="ortep-slider-value">1.00×</span>
                     </div>
                     <input id="ortep-input-ball-scale" type="range" value="1" min="0.3" max="2" step="0.05">
-                  </div>
-
-                  <div class="ortep-slider-control" title="Opacity of all atoms and bonds. Atoms and bonds with their own opacity (selection bar below the plot) keep it.">
-                    <div class="ortep-slider-meta">
-                      <label for="ortep-input-opacity">Opacity</label>
-                      <span id="ortep-opacity-value" class="ortep-slider-value">100%</span>
-                    </div>
-                    <input id="ortep-input-opacity" type="range" value="1" min="0.05" max="1" step="0.05">
                   </div>
 
                   <label class="ortep-inline-field">

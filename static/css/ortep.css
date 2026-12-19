@@ -459,8 +459,10 @@
   line-height: 1.4;
 }
 
-.ortep-color-reset[hidden] {
-  display: none;
+/* keep the space of a hidden reset button so the rows stay aligned */
+.ortep-color-row .ortep-color-reset[hidden] {
+  display: inline-block;
+  visibility: hidden;
 }
 
 .ortep-color-toolbar,
@@ -484,6 +486,12 @@
   grid-template-columns: 1fr;
 }
 
+/* one element per row: color, symbol, hex, (radius), opacity, reset */
+.ortep-color-editor {
+  grid-template-columns: 1fr;
+}
+
+.ortep-section-body .ortep-color-row input.ortep-opacity-input,
 .ortep-section-body .ortep-color-row input.ortep-radius-input {
   display: inline-block;
   flex: 0 0 auto;
@@ -497,8 +505,13 @@
   font-size: 0.8rem;
 }
 
-.ortep-color-row.is-radius-override input.ortep-radius-input {
+.ortep-color-row.is-radius-override input.ortep-radius-input,
+.ortep-color-row.is-opacity-override input.ortep-opacity-input {
   border-color: var(--accent);
+}
+
+.ortep-section-body .ortep-color-row input.ortep-opacity-input {
+  width: 3.8rem;
 }
 
 .ortep-radius-unit {
