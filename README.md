@@ -17,6 +17,7 @@ The application runs fully client-side. CIF files are read locally in the browse
 This web version provides the useful analysis, reporting, and visualisation parts of the original desktop application:
 
 - CIF loading by file picker or drag and drop
+- project files (`*.ciflord.json`): save and reopen a whole session, see "Project files"
 - Structure picker for CIF files containing several structures (multiple `data_` blocks), with formula preview per structure
 - CIF parsing of data items and `loop_` blocks
 - Extraction of atom sites
@@ -363,10 +364,10 @@ The ORTEP Plot tab supports:
 - optional hydrogen atom display (all, heteroatom-only, or hidden)
 - optional addition of coordinate hydrogen atoms missing from CIF geometry bonds
 - two-colored bond drawing (every element, including C and H, uses its element color)
-- element color schemes: ciflordg (default), XtalContacts, Jmol (CPK), sd-standard (taken from a Diamond 3 document; ball & stick with principal circles on all atoms except C and H, solid fill, black lines, bonds and labels: metals red, N blue, O green, S yellow, halogens light green, C black, H white; radii metals 0.375, S 0.27, halogens 0.24, H 0.135, others 0.20 Å), fm-presentation (taken from a Diamond 3 document: pure colors, all metals red #ff0000, all halogens light green #ccffcc, N green, O blue, C grey, H white; with its own ball radii: metals 0.39 Å, halogens 0.24 Å, H 0.135 Å, others 0.20 Å), Grayscale (publication), with per-element color overrides
+- element color schemes: ciflordg (default), XtalContacts, Jmol (CPK), sd-standard (taken from a Diamond 3 document; ball & stick with principal circles on all atoms except C and H, solid fill, black lines, bonds and labels: metals red, N blue, O green, S yellow, halogens light green, C black, H white; radii metals 0.375, S 0.27, halogens 0.24, H 0.135, others 0.20 Å), fm-presentation (taken from Diamond 3 documents: pure colors, metals red #ff0000, alkali metals orange #ff6600, all halogens light green #ccffcc, N green, O blue, C grey, B olive #808040, H light yellow #ffff99; with its own ball radii: metals 0.39 Å (Fe, Co 0.375 Å), alkali metals 0.44 Å, halogens 0.24 Å, H 0.135 Å, others 0.20 Å), Grayscale (publication), with per-element color overrides
 - atom fill modes: light (classic ORTEP), solid color, 3D shaded (radial gradient on atoms, cylinder shading on bonds), cartoon (cel-shaded: flat color, one hard shadow band, highlight spot and ink outline whose thickness follows "Line width"), cartoon light (the same cartoon shape in the light-mode colors: pale fill, outlines in the element color)
 - atom model: ellipsoids (ORTEP) or ball & stick; ball radii come from the color scheme if it defines them (fm-presentation), otherwise they default to 0.15 Å + 0.3 × covalent radius (Cordero et al. 2008, max. 0.55 Å, H 0.2 Å), can be changed per element in the element editor and scaled globally with "Ball size"; all fill modes (light, solid, 3D shaded, cartoon, cartoon light) work with balls
-- lighting for 3D shaded and the cartoon modes: the light is placed freely on a small light ball (click or drag; arrow keys move it, double-click or Home resets). The center is light from the front, the rim grazing light from the side; default upper left. It sets atom highlights, bond cylinders (highlight position depends on how much the light falls across each bond) and cartoon shadows. "Shading" sets how dark the side away from the light gets (0–150 %), "Reflectance" the strength of the white highlight on the atoms from matte (0 %) to glossy (150 %), "Reflectance" in the Bonds section the same for the bond cylinders separately. "Highlight size" makes the highlight small and sharp (glossy, e.g. 25 %) or large and soft (satin, 100 %); in the cartoon modes it sets the size of the highlight spot. "Diffuse" (3D shaded only) selects the falloff: *Even* darkens steadily from the light point (no flat center, so no disk or ring on bright colors such as yellow or green), *Lambert* is the classic cosine falloff with an evenly lit center that is lifted above the base color and darkens toward the rim, as in Diamond. The fm-presentation profile uses Lambert, a small highlight, a near-frontal light and thin outlines. Shading uses smooth gradients without visible steps. All are saved and stored in profiles; older saved light angles are converted
+- lighting for 3D shaded and the cartoon modes: the light is placed freely on a small light ball (click or drag; arrow keys move it, double-click or Home resets). The center is light from the front, the rim grazing light from the side; default upper left. It sets atom highlights, bond cylinders (highlight position depends on how much the light falls across each bond) and cartoon shadows. "Shading" sets how dark the side away from the light gets (0–150 %), "Reflectance" the strength of the white highlight on the atoms from matte (0 %) to glossy (150 %), "Reflectance" in the Bonds section the same for the bond cylinders separately. "Highlight size" makes the highlight small and sharp (glossy, e.g. 25 %) or large and soft (satin, 100 %); in the cartoon modes it sets the size of the highlight spot. "Diffuse" (3D shaded only) selects the falloff: *Even* darkens steadily from the light point (no flat center, so no disk or ring on bright colors such as yellow or green), *Lambert* is the classic cosine falloff with an evenly lit center that is lifted above the base color and darkens toward the rim, as in Diamond: the light multiplies the color, so saturated colors stay pure (red stays #ff0000 up to the rim) and black stays black; the white highlight is weaker on dark surfaces (black bonds look nearly matte). The fm-presentation profile uses Lambert, a small highlight, a frontal light (highlight in the center of each ball, as in Diamond), thin outlines and no halos or shadows, and shows H only on heteroatoms (N–H, O–H, B–H). Shading uses smooth gradients without visible steps. All are saved and stored in profiles; older saved light angles are converted
 - line and label color: "Element color" (default) or "Black" (light grey on a dark plot), set separately for lines/outlines and for labels
 - "Principal circles on balls (not C, H)": in ball & stick mode, all atoms except C and H get three principal circles on their balls (as Diamond draws them); C gets them too with "Inner lines on C atoms"
 - "Draw C and H as balls": in ellipsoid mode, C and H are drawn as plain balls (radius from the color scheme or the element editor), all other atoms keep their ellipsoids
@@ -579,6 +580,21 @@ The standard deviation shown in the Averages section describes the scatter of th
 It is not the crystallographic e.s.d. of the mean.
 
 Individual crystallographic e.s.d.s are currently not propagated into the average statistics.
+
+## Project files
+
+"Save → Project" writes one JSON file (`<name>.ciflord.json`) that reopens the session as it was. It is opened like a CIF: "Load → Project", "Choose file" or by dropping it anywhere in the window.
+
+The file contains:
+
+- the CIF text **without reflection data** (`_shelx_hkl_file`, `_shelx_fcf_file` and their checksums, `_iucr_refine_fcf_details` are left out; `_shelx_res_file` stays because the Disorder Helper uses it), the file name and data block
+- report options, filters and sorting, report/average ticks, added and searched interatomic distances and the symmetry codes they use
+- calculated geometry parameters (centers and ligands) and ring results, Cg / π options, Disorder Helper options and edits
+- the ORTEP plot: all style settings (as in a profile) and the applied profile name, molecule and expansion limits, orientation, per-atom and per-bond overrides, added H-bonds
+- the powder pattern settings and zoom
+- the active tab
+
+Everything that follows from the CIF (bonds, angles, rings, Cg values, the powder pattern, …) is recalculated on opening. Opening a project also makes its ORTEP style the current style. Missing parts keep the app defaults, unknown keys are ignored; files from a newer, incompatible format version are refused with a message.
 
 ## Export formats
 

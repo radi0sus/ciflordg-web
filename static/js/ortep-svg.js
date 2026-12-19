@@ -2534,6 +2534,53 @@
     return Math.pow(x, 1.2);
   }
 
+  function hexRgb(hex) {
+    var h = String(hex || "").replace("#", "");
+
+    if (h.length === 3) {
+      h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+    }
+
+    var n = parseInt(h, 16);
+
+    if (!isFinite(n) || h.length !== 6) {
+      return [128, 128, 128];
+    }
+
+    return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  }
+
+  function rgbHex(c) {
+    return "#" + c.map(function (v) {
+      var s = Math.max(0, Math.min(255, Math.round(v))).toString(16);
+      return s.length < 2 ? "0" + s : s;
+    }).join("");
+  }
+
+  /*
+    "lambert" surface color, modeled on Diamond (measured on Diamond 3
+    presentation pictures):
+    - diffuse light multiplies the base color and clips per channel, so a
+      saturated color stays saturated (#ff0000 stays pure red over most of
+      the ball, mid-grey rises to ~1.27 x) and black stays black;
+    - the white specular highlight is weaker on dark surfaces: a black
+      bond shows at most a faint dark-grey line (~0.18 of a grey bond's).
+  */
+  function lambertSurfaceColor(base, lift, light, dark) {
+    var c = hexRgb(base);
+    var k = 1 + Math.max(0, lift);
+    var value = Math.max(c[0], c[1], c[2]) / 255;
+    var spec = clamp01(light) * (0.18 + 0.82 * Math.min(1, value / 0.5));
+    var keep = 1 - clamp01(dark);
+
+    /* clip after the whole diffuse term, then add the highlight on top */
+    return rgbHex(c.map(function (v) {
+      var lit = Math.min(255, v * k * keep);
+
+      return lit + (255 - lit) * spec;
+    }));
+  }
+
   /* Stops for a sphere's radial gradient (offset 0 = light point, 1 = far rim). */
   function sphereGradientStops(base, shading, reflectance, highlightSize, diffuse) {
     var stops = [];
@@ -2561,7 +2608,9 @@
       var lift = diffuse === "lambert"
         ? 0.27 * shading * (1 - diffuseDarkness(t / 0.8, "lambert"))
         : 0;
-      var color = mixHexColor(mixHexColor(base, "#ffffff", clamp01(light + lift)), "#000000", dark);
+      var color = diffuse === "lambert"
+        ? lambertSurfaceColor(base, lift, light, dark)
+        : mixHexColor(mixHexColor(base, "#ffffff", clamp01(light + lift)), "#000000", dark);
 
       stops.push({ offset: t, color: color });
     }
@@ -2596,7 +2645,9 @@
         lift = 0.27 * shading * (1 - diffuseDarkness(across, "lambert"));
       }
 
-      var color = mixHexColor(mixHexColor(base, "#ffffff", clamp01(light + lift)), "#000000", dark);
+      var color = diffuse === "lambert"
+        ? lambertSurfaceColor(base, lift, light, dark)
+        : mixHexColor(mixHexColor(base, "#ffffff", clamp01(light + lift)), "#000000", dark);
 
       stops.push({ offset: t, color: color });
     }

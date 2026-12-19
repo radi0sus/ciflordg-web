@@ -166,7 +166,9 @@
       p.modelSource = state.parsedCif;
       p.refl = null;
       p.reflKey = "";
-      p.view = null;
+      /* a zoom restored from a project file survives the first calculation */
+      p.view = p.pendingView || null;
+      p.pendingView = null;
     }
 
     if (p.model.error) {
@@ -1067,9 +1069,66 @@
     });
   }
 
+  /* ---------- project file ---------- */
+
+  function exportProject(state) {
+    var p = ensureState(state);
+
+    return {
+      options: JSON.parse(JSON.stringify(p.options)),
+      view: p.view ? p.view.slice() : null
+    };
+  }
+
+  function importProject(state, saved) {
+    var p = ensureState(state);
+    var o = p.options;
+
+    if (!saved || typeof saved !== "object") {
+      return;
+    }
+
+    var so = saved.options || {};
+    var num = function (v, fallback, min, max) {
+      v = Number(v);
+      return isFinite(v) ? Math.min(max, Math.max(min, v)) : fallback;
+    };
+
+    if (so.anode === "Cu" || so.anode === "Mo") {
+      o.anode = so.anode;
+    }
+
+    if (typeof so.kaMode === "string") {
+      o.kaMode = so.kaMode;
+    }
+
+    o.tthMin = num(so.tthMin, o.tthMin, 0.5, 169);
+    o.tthMax = num(so.tthMax, o.tthMax, 1, 170);
+    o.fwhm = num(so.fwhm, o.fwhm, 0.001, 10);
+    o.eta = num(so.eta, o.eta, 0, 1);
+    o.threshold = num(so.threshold, o.threshold, 0, 100);
+
+    if (typeof so.dispersion === "boolean") {
+      o.dispersion = so.dispersion;
+    }
+
+    if (typeof so.showTicks === "boolean") {
+      o.showTicks = so.showTicks;
+    }
+
+    var v = saved.view;
+
+    p.pendingView = Array.isArray(v) && v.length === 2 && isFinite(v[0]) && isFinite(v[1]) && v[1] > v[0]
+      ? [Number(v[0]), Number(v[1])]
+      : null;
+    p.view = null;
+  }
+
   CIFLord.PowderUI = {
     init: init,
     render: update,
+    exportProject: exportProject,
+    importProject: importProject,
     exportSvgText: exportSvgText,
     hklText: hklText,
     hklPlain: hklPlain

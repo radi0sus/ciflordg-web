@@ -21,6 +21,7 @@
       <div class="toolbar-group">
         <span class="toolbar-label">Load</span>
         <button type="button" id="btn-load-proxy">CIF</button>
+        <button type="button" id="btn-load-project" title="Open a CIFLord project file (.ciflord.json)">Project</button>
       </div>
 
       <div class="toolbar-group">
@@ -32,6 +33,7 @@
 
       <div class="toolbar-group">
         <span class="toolbar-label">Save</span>
+        <button type="button" id="btn-save-project" disabled title="Save CIF (without reflection data) and all settings as a CIFLord project file (.ciflord.json)">Project</button>
         <button type="button" id="btn-download-html" disabled>HTML</button>
         <button type="button" id="btn-download-rtf" disabled>RTF</button>
         <button type="button" id="btn-download-md" disabled>Markdown</button>
@@ -41,7 +43,7 @@
     </div>
   </header>
 
-  <input id="file-input" class="hidden" type="file" accept=".cif,.txt">
+  <input id="file-input" class="hidden" type="file" accept=".cif,.txt,.json">
 
   <main class="app-shell">
     <aside class="sidebar">
@@ -49,7 +51,7 @@
         <h2>File</h2>
 
         <div id="dropzone" class="dropzone">
-          <strong>Drop CIF file anywhere</strong>
+          <strong>Drop CIF or project file anywhere</strong>
           <span>or select a file</span>
           <button type="button" id="btn-file-select">Choose file</button>
         </div>
@@ -1207,6 +1209,7 @@
   <script src="static/js/scattering-data.js"></script>
   <script src="static/js/powder-pattern.js"></script>
   <script src="static/js/powder-ui.js"></script>
+  <script src="static/js/project-file.js"></script>
   <script src="static/js/ui.js"></script>
   <script src="static/js/app.js"></script>
 </body>

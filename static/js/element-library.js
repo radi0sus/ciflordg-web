@@ -448,12 +448,15 @@
     fm-presentation, taken from a Diamond 3 document (picture 2 of
     rg9_25.diamdoc, see project doc claude/diamond-diamdoc-format.md):
     pure colors, metals red, halogens light green (F #ccffcc), N green,
-    O blue, C grey, H white. Ball radii: metals 0.39 Å, halogens 0.24 Å,
+    O blue, C grey. Ball radii: metals 0.39 Å, halogens 0.24 Å,
     H 0.135 Å, all other elements 0.20 Å. S and P are not in the source
     document; they get pure yellow / orange in the same style.
+    Refined 19.12.2026 from further fm-presentation documents (zht19/20/21/
+    28b/33/36_25, jn1_26, hs127, 794642, 765353): H #ffff99 (N-H/O-H only),
+    B #808040, alkali metals #ff6600 with 0.44 Å (K), Fe and Co 0.375 Å.
   */
   var FM_PRESENTATION_COLORS = {
-    H: "#ffffff", C: "#808080", N: "#00ff00", O: "#0000ff", S: "#ffff00", P: "#ff8000"
+    H: "#ffff99", C: "#808080", N: "#00ff00", O: "#0000ff", S: "#ffff00", P: "#ff8000", B: "#808040"
   };
 
   /*
@@ -487,6 +490,10 @@
     fmpresentation: {
       name: "fm-presentation",
       color: function (el) {
+        if (alkaliMetalElements[normalizeElement(el)]) {
+          return "#ff6600";
+        }
+
         if (isMetal(el)) {
           return "#ff0000";
         }
@@ -499,6 +506,16 @@
       },
       /* Ball & stick radii (Å) of this scheme. */
       radius: function (el) {
+        var e = normalizeElement(el);
+
+        if (alkaliMetalElements[e]) {
+          return 0.44;
+        }
+
+        if (e === "Fe" || e === "Co") {
+          return 0.375;
+        }
+
         if (isMetal(el)) {
           return 0.39;
         }

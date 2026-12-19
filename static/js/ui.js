@@ -18,6 +18,7 @@
   }
   
   var toastTimer = null;
+  var tabChangeHandler = null;
 
   function showToast(message, type) {
     var toast = $("toast");
@@ -69,7 +70,8 @@
       "btn-download-rtf",
       "btn-download-md",
       "btn-download-text",
-      "btn-download-csv"
+      "btn-download-csv",
+      "btn-save-project"
     ].forEach(function (id) {
       var button = $(id);
   
@@ -1709,10 +1711,23 @@
     $("btn-load-proxy").addEventListener("click", openFileDialog);
     $("btn-file-select").addEventListener("click", openFileDialog);
 
+    if ($("btn-load-project")) {
+      $("btn-load-project").addEventListener("click", openFileDialog);
+    }
+
+    if ($("btn-save-project")) {
+      $("btn-save-project").addEventListener("click", function () {
+        saveProject(state);
+      });
+    }
+
     fileInput.addEventListener("change", function () {
       if (fileInput.files && fileInput.files[0]) {
         readFile(fileInput.files[0], state, renderAll);
       }
+
+      /* allow loading the same file again */
+      fileInput.value = "";
     });
 
     /*
@@ -1728,7 +1743,7 @@
     overlay.id = "drop-overlay";
     overlay.className = "drop-overlay";
     overlay.setAttribute("aria-hidden", "true");
-    overlay.innerHTML = '<div class="drop-overlay-box"><strong>Drop CIF file</strong><span>anywhere in the window</span></div>';
+    overlay.innerHTML = '<div class="drop-overlay-box"><strong>Drop CIF or project file</strong><span>anywhere in the window</span></div>';
     document.body.appendChild(overlay);
 
     function hasFiles(e) {
@@ -1801,7 +1816,12 @@
     });
   }
 
-  function finishLoadingCIF(parsed, file, state, renderAll, loadedBlockLabel) {
+  function finishLoadingCIF(parsed, file, state, renderAll, loadedBlockLabel, opts) {
+    opts = opts || {};
+
+    /* the CIF text is kept for saving a project file */
+    state.cifText = opts.text || "";
+
     /* database exports without _geom_bond: calculate bonds and angles */
     if (CIFLord.BondGenerator) {
       CIFLord.BondGenerator.ensureGeometry(parsed);
@@ -1838,6 +1858,10 @@
       CIFLord.OrtepUI.reset(state);
     }
 
+    if (opts.quiet) {
+      return;
+    }
+
     activateTab("selection");
 
     renderAll();
@@ -1849,11 +1873,94 @@
     );
   }
 
+  /* ---------- project files (*.ciflord.json) ---------- */
+
+  function activeTabName() {
+    var tab = document.querySelector(".tab.active");
+
+    return tab ? tab.getAttribute("data-tab") : "selection";
+  }
+
+  function saveProject(state) {
+    if (!hasLoadedCif(state) || !CIFLord.Project) {
+      return;
+    }
+
+    if (!state.cifText) {
+      showToast("Project not saved: the CIF text is not available.");
+      return;
+    }
+
+    var text = CIFLord.Project.stringify(state, { activeTab: activeTabName() });
+    var name = CIFLord.Project.projectFileName(state);
+
+    download(name, text, "application/json;charset=utf-8");
+    showToast("Saved project " + name);
+  }
+
+  function loadProject(data, file, state, renderAll) {
+    var parsed = CIFLord.Parser.parse(data.cif);
+    var blocks = parsed.structureBlocks || [];
+    var label = null;
+
+    if (blocks.length > 1) {
+      var chosen = blocks.filter(function (b) {
+        return b.dataName === data.dataName;
+      })[0] || blocks[0];
+
+      parsed.dataName = chosen.dataName;
+      parsed.items = chosen.items;
+      parsed.loops = chosen.loops;
+      parsed.loopByHeader = chosen.loopByHeader;
+      label = chosen.dataName;
+    }
+
+    var cifName = data.fileName || file.name.replace(/\.ciflord\.json$|\.json$/i, ".cif");
+
+    finishLoadingCIF(parsed, { name: cifName }, state, renderAll, label, {
+      text: data.cif,
+      quiet: true
+    });
+
+    CIFLord.Project.applyState(state, data.state);
+
+    var tab = data.activeTab && document.querySelector(".tab[data-tab='" + data.activeTab + "']")
+      ? data.activeTab
+      : "selection";
+
+    activateTab(tab, tabChangeHandler);
+    renderAll();
+
+    showToast("Opened project " + file.name);
+  }
+
   function readFile(file, state, renderAll) {
     var reader = new FileReader();
 
     reader.onload = function () {
-      var parsed = CIFLord.Parser.parse(String(reader.result || ""));
+      var text = String(reader.result || "");
+      var project = null;
+
+      if (CIFLord.Project) {
+        try {
+          project = CIFLord.Project.parse(text);
+        } catch (e) {
+          showToast(e.message);
+          return;
+        }
+      }
+
+      if (project) {
+        try {
+          loadProject(project, file, state, renderAll);
+        } catch (e) {
+          console.error(e);
+          showToast("Could not open the project: " + e.message);
+        }
+        return;
+      }
+
+      var parsed = CIFLord.Parser.parse(text);
       var structureBlocks = parsed.structureBlocks || [];
 
       if (structureBlocks.length > 1) {
@@ -1871,12 +1978,12 @@
           parsed.loops = chosenBlock.loops;
           parsed.loopByHeader = chosenBlock.loopByHeader;
 
-          finishLoadingCIF(parsed, file, state, renderAll, chosenBlock.dataName);
+          finishLoadingCIF(parsed, file, state, renderAll, chosenBlock.dataName, { text: text });
         });
         return;
       }
 
-      finishLoadingCIF(parsed, file, state, renderAll, null);
+      finishLoadingCIF(parsed, file, state, renderAll, null, { text: text });
     };
 
     reader.readAsText(file);
@@ -1945,7 +2052,7 @@
         state.reportOptions.addedDisplay = "separate";
       }
 
-      bindTabs(function (name) {
+      bindTabs(tabChangeHandler = function (name) {
         if (name === "ortep" && CIFLord.OrtepUI) {
           CIFLord.OrtepUI.ensureInitialized(state);
         }

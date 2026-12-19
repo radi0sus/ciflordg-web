@@ -348,17 +348,18 @@
         diffuseMode: "lambert",
         bondReflectance: 0.8,
         ortepLineScale: 0.4,
-        lightX: -0.12,
-        lightY: -0.12,
+        lightX: 0,
+        lightY: 0,
         bondWidthA: 0.1,
         twoColoredBonds: false,
         bondColorCustom: "#808080",
         metalBondMode: "color",
         metalBondColor: "#000000",
         bondShadows: false,
+        zeroBondGap: true,
         showLabels: false,
         showHydrogen: false,
-        showHeteroatomHydrogen: false
+        showHeteroatomHydrogen: true
       }
     },
     ballStick: {
@@ -3132,9 +3133,13 @@
       ortep.displayOptions.atomOverrides = {};
       ortep.displayOptions.bondOverrides = {};
 
+      applyPendingProjectBeforeFragment(state);
+
       fillComponentSelect(state);
       writeStateToControls(state);
       renderFragment(state);
+
+      applyPendingProjectAfterFragment(state);
 
       setText(
         "ortep-status",
@@ -4878,7 +4883,158 @@
     });
   }
 
+  /* -------------------------------------------------
+     Project file (CIFLord.Project): export / restore the plot
+     ------------------------------------------------- */
+
+  function exportProject(state) {
+    var ortep = ensureState(state);
+    var view = ortep.viewState;
+
+    if (ortep.initialized && ortep.model) {
+      saveCurrentHydrogenBonds(state);
+    }
+
+    return {
+      settings: collectSettings(state),
+      profile: appliedProfile ? { value: appliedProfile.value, name: appliedProfile.name } : null,
+      componentId: ortep.options.componentId || "",
+      expansion: {
+        maxAtoms: ortep.options.maxAtoms,
+        maxRadius: ortep.options.maxRadius,
+        maxDepth: ortep.options.maxDepth
+      },
+      view: view && view.view
+        ? { view: JSON.parse(JSON.stringify(view.view)), center: (view.center || [0, 0, 0]).slice() }
+        : null,
+      atomOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.atomOverrides || {})),
+      bondOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.bondOverrides || {})),
+      addedHydrogenBondsByComponent: JSON.parse(JSON.stringify(ortep.addedHydrogenBondsByComponent || {})),
+      initialized: !!ortep.initialized
+    };
+  }
+
+  function isPlainObject(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value);
+  }
+
+  /*
+    Called after the project's CIF has been loaded (ORTEP reset). The style
+    is applied at once (like a profile); molecule, orientation and overrides
+    are applied when the plot is built (ensureInitialized), which happens
+    right away if the plot had been opened when the project was saved.
+  */
+  function importProject(state, saved) {
+    var ortep = ensureState(state);
+
+    if (!isPlainObject(saved)) {
+      return;
+    }
+
+    var merged = defaultSettings();
+
+    merged.pngScale = ortep.options.pngScale || merged.pngScale;
+    applySettingsToOptions(merged, sanitizeSettings(saved.settings || {}));
+    applySettingsToOptions(ortep.options, merged);
+
+    var exp = saved.expansion || {};
+
+    ["maxAtoms", "maxRadius", "maxDepth"].forEach(function (key) {
+      var v = Number(exp[key]);
+
+      if (isFinite(v) && v > 0) {
+        ortep.options[key] = v;
+      }
+    });
+
+    saveSettingsNow(state);
+
+    var profile = saved.profile;
+
+    if (profile && typeof profile.value === "string" && typeof profile.name === "string") {
+      setAppliedProfile(state, profile.value, profile.name);
+    } else {
+      setAppliedProfile(state, "", "");
+    }
+
+    ortep.pendingProject = saved;
+    writeStateToControls(state);
+    updateProfileIndicator(state);
+
+    if (saved.initialized) {
+      ensureInitialized(state);
+    } else {
+      renderShell(state);
+    }
+  }
+
+  /* inside ensureInitialized: molecule, overrides and H-bonds before the first fragment */
+  function applyPendingProjectBeforeFragment(state) {
+    var ortep = ensureState(state);
+    var saved = ortep.pendingProject;
+
+    if (!saved) {
+      return;
+    }
+
+    if (saved.componentId && componentById(state, saved.componentId)) {
+      ortep.options.componentId = saved.componentId;
+    }
+
+    ortep.displayOptions.atomOverrides = isPlainObject(saved.atomOverrides)
+      ? JSON.parse(JSON.stringify(saved.atomOverrides))
+      : {};
+    ortep.displayOptions.bondOverrides = isPlainObject(saved.bondOverrides)
+      ? JSON.parse(JSON.stringify(saved.bondOverrides))
+      : {};
+    ortep.addedHydrogenBondsByComponent = isPlainObject(saved.addedHydrogenBondsByComponent)
+      ? JSON.parse(JSON.stringify(saved.addedHydrogenBondsByComponent))
+      : {};
+  }
+
+  /* inside ensureInitialized: orientation after the first fragment */
+  function applyPendingProjectAfterFragment(state) {
+    var ortep = ensureState(state);
+    var saved = ortep.pendingProject;
+
+    ortep.pendingProject = null;
+
+    if (!saved || !saved.view || !ortep.viewState) {
+      return;
+    }
+
+    var v = saved.view.view;
+    var c = saved.view.center;
+    var vec3 = function (a) {
+      return Array.isArray(a) && a.length === 3 && a.every(function (x) {
+        return isFinite(Number(x));
+      });
+    };
+
+    /* view = { x, y, z }: the screen axes as unit vectors in Cartesian space */
+    if (!isPlainObject(v) || !vec3(v.x) || !vec3(v.y) || !vec3(v.z)) {
+      return;
+    }
+
+    ortep.viewState.view = {
+      x: v.x.map(Number),
+      y: v.y.map(Number),
+      z: v.z.map(Number)
+    };
+
+    if (Array.isArray(c) && c.length === 3 && c.every(function (x) { return isFinite(Number(x)); })) {
+      ortep.viewState.center = c.map(Number);
+    }
+
+    renderOverrideTables(state);
+    renderSelectedOverride(state);
+    renderSvgOnly(state);
+  }
+
   CIFLord.OrtepUI = {
+    exportProject: exportProject,
+    importProject: importProject,
+
     init: function (state) {
       applySettingsToOptions(ensureState(state).options, loadStoredSettings());
 
