@@ -322,6 +322,33 @@
     var size = Math.floor((b.byteLength - 8) / n);
     var count = tag === 0x160 ? 2 : 3;
 
+    /*
+      Bonds: block 0x124 lists exactly the CIF's own bonds (atom, symmetry
+      code, atom, symmetry code). Distances measured in Diamond are also in
+      0x160, and their origin byte is not always 2 (sjg2_24: an Fe2...Fe2
+      distance of 11.95 Å carries a 1), so 0x124 decides when present.
+    */
+    var cifBondKeys = null;
+    var topology = tag === 0x160 ? first(g, 0x124) : null;
+
+    if (topology && topology.byteLength >= 8) {
+      var nt = i32(topology, 4);
+      var tsize = nt > 0 ? Math.floor((topology.byteLength - 8) / nt) : 24;
+
+      if (nt > 0 && tsize >= 16) {
+        cifBondKeys = {};
+
+        for (var t = 0; t < nt; t++) {
+          var to = 8 + tsize * t;
+          var e1 = i32(topology, to) + ":" + i32(topology, to + 4);
+          var e2 = i32(topology, to + 8) + ":" + i32(topology, to + 12);
+
+          cifBondKeys[e1 + "|" + e2] = true;
+          cifBondKeys[e2 + "|" + e1] = true;
+        }
+      }
+    }
+
     for (var k = 0; k < n; k++) {
       var o = 8 + size * k;
       var ref = [];
@@ -339,7 +366,11 @@
         measured in Diamond (e.g. long metal...metal distances); only the
         CIF's own bonds are taken over.
       */
-      if (tag === 0x160 && size >= 26 && b.getUint8(o + 25) !== 1) {
+      if (tag === 0x160 && cifBondKeys) {
+        if (!cifBondKeys[ref[0].atom + ":" + ref[0].sym + "|" + ref[1].atom + ":" + ref[1].sym]) {
+          ok = false;
+        }
+      } else if (tag === 0x160 && size >= 26 && b.getUint8(o + 25) !== 1) {
         ok = false;
       }
 
@@ -771,6 +802,8 @@
         radius: f32(de, o),
         color: hexColor(de, o + 8),
         style: de.getUint8(o + 28),
+        /* +66: ellipsoid probability in %, +78: 2 ball, 3 space filling, 4 ADP ellipsoid */
+        probability: de.byteLength >= o + 70 ? f32(de, o + 66) : MISSING,
         mode: de.getUint16(o + 78, true)
       });
     }
@@ -801,6 +834,7 @@
     /* most used bond color (cylinders between real atoms) */
     var bondColors = {};
     var bondRadius = {};
+    var bondStyles = {};
 
     if (bo && bd) {
       var bondDesigns = [];
@@ -823,6 +857,7 @@
 
         bondColors[bdz.color] = (bondColors[bdz.color] || 0) + 1;
         bondRadius[bdz.color] = bdz.radius;
+        bondStyles[bdz.style] = (bondStyles[bdz.style] || 0) + 1;
       }
     }
 
@@ -861,8 +896,35 @@
       return atom.label;
     });
 
+    /*
+      ADP ellipsoids: Diamond mode 4 on the non-H atoms shown; the
+      probability (%) is stored in each ellipsoid design.
+    */
+    var heavyShown = shown.filter(function (entry) {
+      return entry.atom.z > 1;
+    });
+    var ellipsoidShown = heavyShown.filter(function (entry) {
+      return entry.design.mode === 4;
+    });
+    var ellipsoids = heavyShown.length > 0 && ellipsoidShown.length * 2 >= heavyShown.length;
+    var probability = null;
+
+    if (ellipsoids) {
+      var p = Math.round(ellipsoidShown[0].design.probability);
+
+      probability = isFinite(p) && p > 0 && p < 100 ? p : null;
+    }
+
+    /* bond design style: 2 cylinder, 4 line (wire-frame packing pictures) */
+    var mainBondStyle = Number(Object.keys(bondStyles).sort(function (x, y) {
+      return bondStyles[y] - bondStyles[x];
+    })[0] || 0);
+
     return {
       name: picture.name,
+      packing: !!first(bl, 0x134) || mainBondStyle === 4,
+      ellipsoids: ellipsoids,
+      probability: probability,
       hiddenLabels: hiddenLabels,
       byElement: byElement,
       mainBondColor: mainBondColor,
@@ -878,10 +940,13 @@
     Style recognition (from the example documents):
     sd-standard      N blue / O green, principal circles (style 2) on
                      heteroatoms, black thin bonds
+    sd-ortep         as sd-standard, but ADP ellipsoids (mode 4) with
+                     principal ellipses, C white
     fm-presentation  N green / O blue, C grey, plain balls, grey bonds
   */
   function recognizeStyle(info) {
-    if (!info) {
+    /* packing pictures (polyhedra, wire-frame bonds) are not taken over */
+    if (!info || info.packing) {
       return null;
     }
 
@@ -896,6 +961,10 @@
 
     var sdColors = (N && N.color === "#0000ff") || (O && O.color === "#00ff00");
     var fmColors = (N && N.color === "#00ff00") || (O && O.color === "#0000ff");
+
+    if (sdColors && !fmColors && bond === "#000000" && info.ellipsoids) {
+      return "sdOrtep";
+    }
 
     if (sdColors && !fmColors && bond === "#000000" && hasCircles) {
       return "sdStandard";
@@ -954,10 +1023,30 @@
     return best ? best.label : "";
   }
 
+  /* default picture: sd-ortep before fm-presentation before sd-standard */
+  var STYLE_PRIORITY = ["sdOrtep", "fmPresentation", "sdStandard"];
+
+  function pictureSummary(info, profileKey, index) {
+    return {
+      index: index,
+      name: info.name,
+      profileKey: profileKey,
+      ellipsoids: !!info.ellipsoids,
+      probability: info.probability,
+      atomCount: info.shownAtoms.length,
+      view: viewFromRotation(info.rotation),
+      atomLabel: chooseMoleculeAtom(info.shownAtoms),
+      hiddenLabels: info.hiddenLabels
+    };
+  }
+
   /*
-    Returns { cif, dataName, picture: { name, profileKey, view, atomLabel } }.
-    The picture used is the first one in a recognized style, otherwise the
-    first picture (orientation and molecule only, default style).
+    Returns { cif, pictureCount, pictures, picture }.
+    pictures: the pictures in a recognized style (sd-ortep, fm-presentation,
+    sd-standard), in document order; unrecognized pictures are left out.
+    picture: the default one (by STYLE_PRIORITY, then document order), or,
+    when no picture is recognized, the first picture without a profile
+    (orientation and molecule only; the app falls back to ciflordg classic).
   */
   function read(buffer, fileName) {
     if (!isDiamondDocument(buffer)) {
@@ -974,35 +1063,37 @@
       }
     });
 
-    var chosen = null;
-    var profileKey = null;
+    var pictures = [];
 
-    for (var i = 0; i < infos.length; i++) {
-      var key = recognizeStyle(infos[i]);
+    infos.forEach(function (info, i) {
+      var key = recognizeStyle(info);
 
-      if (key) {
-        chosen = infos[i];
-        profileKey = key;
-        break;
+      if (key && info.shownAtoms.length) {
+        pictures.push(pictureSummary(info, key, i));
       }
-    }
+    });
+
+    var chosen = null;
+
+    STYLE_PRIORITY.some(function (key) {
+      chosen = pictures.filter(function (p) {
+        return p.profileKey === key;
+      })[0] || null;
+
+      return !!chosen;
+    });
 
     if (!chosen) {
-      chosen = infos.filter(Boolean)[0] || null;
+      var firstInfo = infos.filter(Boolean)[0] || null;
+
+      chosen = firstInfo ? pictureSummary(firstInfo, null, infos.indexOf(firstInfo)) : null;
     }
 
     return {
       cif: cif.text,
       pictureCount: doc.pictures.length,
+      pictures: pictures,
       picture: chosen
-        ? {
-            name: chosen.name,
-            profileKey: profileKey,
-            view: viewFromRotation(chosen.rotation),
-            atomLabel: chooseMoleculeAtom(chosen.shownAtoms),
-            hiddenLabels: chosen.hiddenLabels
-          }
-        : null
     };
   }
 

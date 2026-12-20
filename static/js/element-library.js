@@ -564,6 +564,27 @@
         return 0.2;
       }
     },
+    /*
+      sd-ortep: Diamond's ADP-ellipsoid pictures (sd-standard colors, but C
+      white with a black outline); C and H without principal ellipses
+      (Diamond style 1), all other atoms with them (style 2).
+    */
+    sdortep: {
+      name: "sd-ortep",
+      color: function (el) {
+        if (el === "C") {
+          return "#ffffff";
+        }
+
+        return colorSchemes.sdstandard.color(el);
+      },
+      radius: function (el) {
+        return colorSchemes.sdstandard.radius(el);
+      },
+      rings: function (el) {
+        return el !== "C" && el !== "H";
+      }
+    },
     gray: {
       name: "Grayscale (publication)",
       strokeLuminance: 0.03,
@@ -801,6 +822,11 @@
 
     var override = !!activeOverrides[element];
     var stroke = contrastColor(color, !override && scheme.strokeLuminance || 0.32);
+
+    /* schemes may decide which elements get principal ellipses (rings) */
+    if (typeof scheme.rings === "function") {
+      style.showRings = !!scheme.rings(element);
+    }
 
     style.baseColor = color;
     style.stroke = stroke;

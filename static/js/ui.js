@@ -1961,13 +1961,17 @@
     var styleName = "ciflordg classic";
 
     if (CIFLord.OrtepUI && CIFLord.OrtepUI.applyDiamondPicture) {
-      styleName = CIFLord.OrtepUI.applyDiamondPicture(state, result.picture);
+      styleName = CIFLord.OrtepUI.applyDiamondPicture(state, result.picture, result.pictures || []);
     }
 
     activateTab("selection", tabChangeHandler);
     renderAll();
 
-    showToast("Loaded " + file.name + " (Diamond document) — ORTEP style: " + styleName);
+    var pictureNote = result.pictures && result.pictures.length > 1
+      ? " (" + result.pictures.length + " pictures to choose from in ORTEP → Style)"
+      : "";
+
+    showToast("Loaded " + file.name + " (Diamond document) — ORTEP style: " + styleName + pictureNote);
   }
 
   function readFile(file, state, renderAll) {

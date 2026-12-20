@@ -342,6 +342,26 @@
         showHeteroatomHydrogen: true
       }
     },
+    sdOrtep: {
+      name: "sd-ortep",
+      settings: {
+        atomModel: "ellipsoids",
+        probability: 30,
+        colorScheme: "sdortep",
+        fillMode: "solid",
+        ellipsoidStyle: "principal",
+        lineColorMode: "ink",
+        labelColorMode: "ink",
+        ortepLineScale: 1.2,
+        twoColoredBonds: false,
+        bondColorCustom: "#000000",
+        bondWidthA: 0.09,
+        bondShadows: false,
+        labelSizeA: 0.22,
+        showHydrogen: false,
+        showHeteroatomHydrogen: true
+      }
+    },
     fmPresentation: {
       name: "fm-presentation",
       settings: {
@@ -1884,6 +1904,7 @@
 
     updateSliderLabels(state);
     syncSegmentedControls();
+    renderDiamondPictureSelect(state);
   }
 
   function readControlsToState(state) {
@@ -5584,6 +5605,7 @@
       atomOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.atomOverrides || {})),
       bondOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.bondOverrides || {})),
       addedHydrogenBondsByComponent: JSON.parse(JSON.stringify(ortep.addedHydrogenBondsByComponent || {})),
+      diamond: ortep.diamond ? JSON.parse(JSON.stringify(ortep.diamond)) : null,
       initialized: !!ortep.initialized
     };
   }
@@ -5631,6 +5653,10 @@
       setAppliedProfile(state, "", "");
     }
 
+    if (saved.diamond) {
+      ortep.diamond = sanitizeDiamondInfo(saved.diamond);
+    }
+
     ortep.pendingProject = saved;
     writeStateToControls(state);
     updateProfileIndicator(state);
@@ -5644,26 +5670,160 @@
 
   /*
     Diamond document: only what this plot can show is taken over: the
-    drawing style (sd-standard / fm-presentation when recognized, otherwise
-    the ciflordg classic profile), the orientation and the molecule shown in
-    the Diamond picture. Returns the name of the applied profile.
+    drawing style (sd-ortep / fm-presentation / sd-standard when recognized,
+    otherwise the ciflordg classic profile), the orientation and the
+    molecule shown in the Diamond picture. Returns the name of the applied
+    profile.
+
+    pictures: the recognized pictures of the document (from the reader);
+    with two or more, the Style section offers "Diamond picture" to switch.
   */
-  function applyDiamondPicture(state, picture) {
+  function diamondPictureSettings(picture) {
     var key = picture && picture.profileKey && BUILTIN_PROFILES[picture.profileKey]
       ? picture.profileKey
       : "classic";
     var profile = BUILTIN_PROFILES[key];
+    var settings = profile.settings;
+
+    /* ellipsoid probability stored in the Diamond picture (30/50/70/90 %) */
+    if (picture && [30, 50, 70, 90].indexOf(picture.probability) >= 0 &&
+        picture.probability !== (settings.probability || 50) &&
+        (settings.atomModel || "ellipsoids") === "ellipsoids") {
+      settings = Object.assign({}, settings, { probability: picture.probability });
+    }
+
+    return { key: key, profile: profile, settings: settings };
+  }
+
+  function applyDiamondPicture(state, picture, pictures, initialize) {
+    var ortep = ensureState(state);
+    var chosen = diamondPictureSettings(picture);
+
+    if (Array.isArray(pictures)) {
+      ortep.diamond = {
+        pictures: JSON.parse(JSON.stringify(pictures)),
+        selected: picture && isFinite(picture.index) ? picture.index : -1
+      };
+    }
 
     importProject(state, {
-      settings: profile.settings,
-      profile: { value: "builtin:" + key, name: profile.name },
+      settings: chosen.settings,
+      profile: { value: "builtin:" + chosen.key, name: chosen.profile.name },
       componentAtomLabel: picture && picture.atomLabel ? picture.atomLabel : "",
       hiddenLabels: picture && Array.isArray(picture.hiddenLabels) ? picture.hiddenLabels.slice() : [],
       view: picture && picture.view ? { view: picture.view } : null,
-      initialized: false
+      initialized: !!initialize
     });
 
-    return profile.name;
+    return chosen.profile.name;
+  }
+
+  function diamondPictureText(picture) {
+    var profile = BUILTIN_PROFILES[picture.profileKey];
+    var parts = [picture.name || "Picture " + (picture.index + 1), profile ? profile.name : picture.profileKey];
+
+    if (picture.ellipsoids && picture.probability) {
+      parts.push(picture.probability + " %");
+    }
+
+    parts.push(picture.atomCount + " atoms");
+
+    return parts.join(" \u00b7 ");
+  }
+
+  function renderDiamondPictureSelect(state) {
+    var ortep = ensureState(state);
+    var row = $("ortep-diamond-picture-row");
+    var select = $("ortep-select-diamond-picture");
+
+    if (!row || !select) {
+      return;
+    }
+
+    var info = ortep.diamond;
+    var pictures = info && Array.isArray(info.pictures) ? info.pictures : [];
+
+    row.hidden = pictures.length < 2;
+
+    if (pictures.length < 2) {
+      select.innerHTML = "";
+      return;
+    }
+
+    var html = pictures.map(function (picture) {
+      return "<option value=\"" + escapeHtml(String(picture.index)) + "\">" + escapeHtml(diamondPictureText(picture)) + "</option>";
+    }).join("");
+
+    if (select.innerHTML !== html) {
+      select.innerHTML = html;
+    }
+
+    select.value = String(info.selected);
+  }
+
+  /* switch to another recognized picture: its profile, view and molecule (own changes are dropped) */
+  function selectDiamondPicture(state, index) {
+    var ortep = ensureState(state);
+    var info = ortep.diamond;
+    var picture = info && (info.pictures || []).filter(function (p) {
+      return p.index === index;
+    })[0];
+
+    if (!picture) {
+      return;
+    }
+
+    info.selected = index;
+
+    var wasInitialized = !!(ortep.initialized && ortep.model);
+
+    ortep.initialized = false;
+    ortep.selection = [];
+    ortep.selectedItem = null;
+
+    var name = applyDiamondPicture(state, picture, null, wasInitialized && state.hasLoadedCif);
+
+    setText("ortep-settings-status", "Diamond " + (picture.name || "picture") + ": profile \u201c" + name + "\u201d applied.", "hint");
+  }
+
+  function bindDiamondPictureSelect(state) {
+    var select = $("ortep-select-diamond-picture");
+
+    if (!select) {
+      return;
+    }
+
+    select.addEventListener("change", function () {
+      selectDiamondPicture(state, Number(select.value));
+    });
+  }
+
+  /* project file: the recognized Diamond pictures and the one in use */
+  function sanitizeDiamondInfo(raw) {
+    if (!isPlainObject(raw) || !Array.isArray(raw.pictures)) {
+      return null;
+    }
+
+    var pictures = raw.pictures.filter(function (p) {
+      return isPlainObject(p) && isFinite(Number(p.index)) && typeof p.profileKey === "string" &&
+        BUILTIN_PROFILES[p.profileKey];
+    }).map(function (p) {
+      return {
+        index: Number(p.index),
+        name: String(p.name || ""),
+        profileKey: p.profileKey,
+        ellipsoids: !!p.ellipsoids,
+        probability: isFinite(Number(p.probability)) && p.probability !== null ? Number(p.probability) : null,
+        atomCount: Math.max(0, Number(p.atomCount) || 0),
+        view: isPlainObject(p.view) ? p.view : null,
+        atomLabel: String(p.atomLabel || ""),
+        hiddenLabels: Array.isArray(p.hiddenLabels) ? p.hiddenLabels.map(String) : []
+      };
+    });
+
+    return pictures.length
+      ? { pictures: pictures, selected: isFinite(Number(raw.selected)) ? Number(raw.selected) : -1 }
+      : null;
   }
 
   /* inside ensureInitialized: molecule, overrides and H-bonds before the first fragment */
@@ -5780,6 +5940,7 @@
       bindSvgSelection(state);
       bindSelectionBar(state);
       bindMouseRotation(state);
+      bindDiamondPictureSelect(state);
 
       buildSegmentedControls();
       bindRememberedSections();
