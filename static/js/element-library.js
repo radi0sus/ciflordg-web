@@ -534,6 +534,11 @@
     sdstandard: {
       name: "sd-standard",
       color: function (el) {
+        /* K, Na (all alkali metals) orange, as in the Diamond fm-presentation documents */
+        if (isAlkaliMetal(el)) {
+          return "#ff6600";
+        }
+
         if (isMetal(el)) {
           return "#ff0000";
         }

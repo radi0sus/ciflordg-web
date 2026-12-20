@@ -557,11 +557,16 @@
                 <h2>SVG output</h2>
                 <p class="hint">
                   Drag the SVG to rotate the view. Double-click to reset the view.
-                  Click an atom or bond to select it; Alt-click (Option-click) adds it to or removes it from the selection; click on empty space clears the selection.
+                  Click an atom or bond to select it; Alt-click (Option-click) adds it to or removes it from the selection; click on empty space clears the selection. Drag a label to move it; double-click a label to place it automatically again.
                   Shift-click an atom toggles its label.
                   Ctrl-click or Cmd-click an atom, bond, or hydrogen bond hides/removes it.
                   Shift+Ctrl-click or Shift+Cmd-click an atom shows attached coordinate H atoms.
                 </p>
+              </div>
+              <div class="table-toolbar ortep-history-toolbar">
+                <button id="ortep-btn-undo" type="button" title="Undo (Ctrl/Cmd+Z)" disabled>&#8630; Undo</button>
+                <button id="ortep-btn-redo" type="button" title="Redo (Ctrl/Cmd+Shift+Z or Ctrl+Y)" disabled>&#8631; Redo</button>
+                <button id="ortep-btn-reset-plot" type="button" title="Back to the chosen standard: the applied profile (Diamond picture), its view, no individual colors or label positions; hidden atoms and H-bonds stay" disabled>Reset</button>
               </div>
             </div>
 
@@ -949,6 +954,9 @@
                       <input id="ortep-opt-label-h" type="checkbox">
                       Label H
                     </label>
+                  </div>
+                  <div class="table-toolbar ortep-settings-toolbar">
+                    <button id="ortep-btn-labels-auto" type="button" title="Labels moved by hand go back to automatic placement">Auto label positions</button>
                   </div>
                 </div>
               </details>

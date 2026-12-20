@@ -31,6 +31,22 @@
   margin-bottom: 0.65rem;
 }
 
+.ortep-history-toolbar {
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  margin: 0;
+}
+
+.ortep-history-toolbar button {
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .ortep-panel-header {
+    flex-direction: column;
+  }
+}
+
 .ortep-panel-header h2 {
   margin-bottom: 0.15rem;
 }

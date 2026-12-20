@@ -4462,235 +4462,191 @@
       return best;
     }
 
-    function makeLabelCandidates(atom, atomBox, text, fontSize) {
-      var c = screenPoint(atom.cart);
-      var w = estimateTextWidth(text, fontSize);
-      var h = fontSize;
-      var gap = labelGap;
+    /*
+      Label placement (automatic).
 
-      var left = atomBox.minX - gap - w;
-      var right = atomBox.maxX + gap;
-      var top = atomBox.minY - gap;
-      var bottom = atomBox.maxY + gap + h;
+      1. Free side: for every atom the directions of its drawn bonds (also
+         metal-Cg lines and H-bond contacts) are collected; the middle of
+         the largest angular gap between them is the preferred direction.
+         Candidates are tried every 15 degrees around the atom, touching
+         the atom's projected outline (plus a second, farther ring).
+      2. Clear ownership: a label is penalized when another atom is closer
+         to it than its own atom, so it cannot be read as the neighbor's.
+      3. Refinement: after the greedy first pass (front atoms first), every
+         label is taken out and placed again with all other labels known,
+         until nothing changes (at most 3 rounds).
+    */
+    var LABEL_DIRECTIONS = 24;
 
-      var cx = c.x - w / 2;
-      var cy = c.y + h * 0.35;
+    function angleDifference(a, b) {
+      var d = Math.abs(a - b) % (2 * Math.PI);
 
-      /*
-        These offsets used to be fixed pixel values (4, 6, 9, 12). That
-        works fine at the default font size, but as the font-size slider
-        grows, the label box grows with it while these nudges stayed tiny -
-        so at large font sizes, neighboring compass directions (e.g. NE vs
-        ENE vs E) barely differed and all ended up overlapping the same
-        bond, with no genuinely clear fallback direction left to pick.
-        Scaling them with h (== fontSize) keeps the directional spread
-        proportional to the label size at any zoom level.
-      */
-      var nudge = h * 0.3;
-      var farNudge = h * 0.65;
-      var fartherNudge = h * 0.9;
-      var farVNudge = h * 0.45;
+      return d > Math.PI ? 2 * Math.PI - d : d;
+    }
 
-      /*
-        Candidate order encodes aesthetic preference.
-        NE and E are preferred, but collision score can override.
-      */
-      return [
-        {
-          name: "NE",
-          x: right,
-          y: top,
-          preference: 0
-        },
-        {
-          name: "ENE",
-          x: right + nudge,
-          y: cy - h * 0.45,
-          preference: 1
-        },
-        {
-          name: "E",
-          x: right,
-          y: cy,
-          preference: 2
-        },
-        {
-          name: "ESE",
-          x: right + nudge,
-          y: cy + h * 0.45,
-          preference: 3
-        },
-        {
-          name: "SE",
-          x: right,
-          y: bottom,
-          preference: 4
-        },
-        {
-          name: "NNE",
-          x: cx + w * 0.25,
-          y: top - nudge,
-          preference: 5
-        },
-        {
-          name: "N",
-          x: cx,
-          y: top,
-          preference: 6
-        },
-        {
-          name: "NNW",
-          x: cx - w * 0.25,
-          y: top - nudge,
-          preference: 7
-        },
-        {
-          name: "SSE",
-          x: cx + w * 0.25,
-          y: bottom + nudge,
-          preference: 8
-        },
-        {
-          name: "S",
-          x: cx,
-          y: bottom,
-          preference: 9
-        },
-        {
-          name: "SSW",
-          x: cx - w * 0.25,
-          y: bottom + nudge,
-          preference: 10
-        },
-        {
-          name: "NW",
-          x: left,
-          y: top,
-          preference: 11
-        },
-        {
-          name: "WNW",
-          x: left - nudge,
-          y: cy - h * 0.45,
-          preference: 12
-        },
-        {
-          name: "W",
-          x: left,
-          y: cy,
-          preference: 13
-        },
-        {
-          name: "WSW",
-          x: left - nudge,
-          y: cy + h * 0.45,
-          preference: 14
-        },
-        {
-          name: "SW",
-          x: left,
-          y: bottom,
-          preference: 15
-        },
-      
-        /*
-          Wider fallback ring.
-        */
-        {
-          name: "farNE",
-          x: right + farNudge,
-          y: top - farVNudge,
-          preference: 16
-        },
-        {
-          name: "farENE",
-          x: right + fartherNudge,
-          y: cy - h * 0.45,
-          preference: 17
-        },
-        {
-          name: "farE",
-          x: right + fartherNudge,
-          y: cy,
-          preference: 18
-        },
-        {
-          name: "farESE",
-          x: right + fartherNudge,
-          y: cy + h * 0.45,
-          preference: 19
-        },
-        {
-          name: "farSE",
-          x: right + farNudge,
-          y: bottom + farVNudge,
-          preference: 20
-        },
-        {
-          name: "farNW",
-          x: left - farNudge,
-          y: top - farVNudge,
-          preference: 21
-        },
-        {
-          name: "farWNW",
-          x: left - fartherNudge,
-          y: cy - h * 0.45,
-          preference: 22
-        },
-        {
-          name: "farW",
-          x: left - fartherNudge,
-          y: cy,
-          preference: 23
-        },
-        {
-          name: "farWSW",
-          x: left - fartherNudge,
-          y: cy + h * 0.45,
-          preference: 24
-        },
-        {
-          name: "farSW",
-          x: left - farNudge,
-          y: bottom + farVNudge,
-          preference: 25
+    /* screen angle: 0 = right, PI/2 = up (screen y grows downward) */
+    function screenAngle(from, to) {
+      return Math.atan2(from.y - to.y, to.x - from.x);
+    }
+
+    function preferredLabelAngle(neighborAngles) {
+      /* no bonds: upper right, as before */
+      if (!neighborAngles.length) {
+        return Math.PI / 4;
+      }
+
+      var sorted = neighborAngles.map(function (t) {
+        var v = t % (2 * Math.PI);
+        return v < 0 ? v + 2 * Math.PI : v;
+      }).sort(function (x, y) {
+        return x - y;
+      });
+
+      if (sorted.length === 1) {
+        return sorted[0] + Math.PI;
+      }
+
+      var bestGap = -1;
+      var bestMid = Math.PI / 4;
+
+      for (var i = 0; i < sorted.length; i++) {
+        var start = sorted[i];
+        var end = i + 1 < sorted.length ? sorted[i + 1] : sorted[0] + 2 * Math.PI;
+        var gap = end - start;
+
+        /* nearly equal gaps: keep the one closer to the upper right */
+        if (gap > bestGap + 1e-3 ||
+            (Math.abs(gap - bestGap) <= 1e-3 &&
+             angleDifference(start + gap / 2, Math.PI / 4) < angleDifference(bestMid, Math.PI / 4))) {
+          bestGap = gap;
+          bestMid = start + gap / 2;
         }
+      }
+
+      return bestMid;
+    }
+
+    function atomOutlinePoints(atom) {
+      var axes = getAxesForAtom(atom);
+
+      if (axes) {
+        var hull = projectedEllipsoidHull(atom, axes);
+
+        if (hull && hull.length) {
+          return hull;
+        }
+      }
+
+      var c = screenPoint(atom.cart);
+      var r = Math.max(1, fallbackAtomRadiusAngstrom(atom, styleForElement(atom.element)) * scale);
+
+      return [
+        { x: c.x - r, y: c.y }, { x: c.x + r, y: c.y },
+        { x: c.x, y: c.y - r }, { x: c.x, y: c.y + r }
       ];
+    }
+
+    function makeLabelCandidates(atom, text, fontSize, preferred) {
+      var c = screenPoint(atom.cart);
+      var outline = atomOutlinePoints(atom);
+      var w = estimateTextWidth(text, fontSize);
+      /*
+        Placement uses the visible glyphs (cap height ~0.72 em, labels have
+        no descenders), so the gap to the atom looks the same in every
+        direction; collisions still use the padded label box.
+      */
+      var capH = fontSize * 0.72;
+      var gap = Math.max(1.5, labelGap * 0.75) + Math.max(0, labelAtomClearance + 6);
+      var candidates = [];
+
+      for (var ring = 0; ring < 2; ring++) {
+        for (var k = 0; k < LABEL_DIRECTIONS; k++) {
+          var t = 2 * Math.PI * k / LABEL_DIRECTIONS;
+          var ux = Math.cos(t);
+          var uy = -Math.sin(t);
+
+          /* how far the atom reaches in this direction */
+          var reach = 0;
+
+          outline.forEach(function (p) {
+            reach = Math.max(reach, (p.x - c.x) * ux + (p.y - c.y) * uy);
+          });
+
+          /* half extent of the label box along the direction */
+          var half = w / 2 * Math.abs(ux) + capH / 2 * Math.abs(uy);
+          var dist = reach + gap + half + ring * fontSize * 0.6;
+          var bx = c.x + ux * dist;
+          var by = c.y + uy * dist;
+
+          candidates.push({
+            name: (ring ? "far" : "") + Math.round(t * 180 / Math.PI),
+            /* text origin: left edge, baseline (glyphs: baseline - capH .. baseline) */
+            x: bx - w / 2,
+            y: by + capH / 2,
+            angle: t,
+            ring: ring,
+            /*
+              Preference: closeness to the free side, a slight bias to the
+              upper right (classic ORTEP habit), the outer ring last.
+            */
+            preference:
+              angleDifference(t, preferred) / Math.PI * 40 +
+              (1 - Math.cos(t - Math.PI / 4)) * 2 +
+              ring * 25
+          });
+        }
+      }
+
+      return candidates;
+    }
+
+    function pointToBBoxDistance(p, box) {
+      var dx = Math.max(box.minX - p.x, 0, p.x - box.maxX);
+      var dy = Math.max(box.minY - p.y, 0, p.y - box.maxY);
+
+      return Math.sqrt(dx * dx + dy * dy);
     }
 
     function makeOptimizedLabelLayout() {
       var layout = {};
-      var placed = [];
 
       if (!showLabels) {
         return layout;
       }
 
       /*
-        Build static obstacles:
-        atoms and bonds. Labels are added greedily afterwards.
+        Static obstacles: atoms (outline boxes) and every drawn line.
       */
       var atomObstacles = atoms.map(function (atom) {
         return {
-          type: "atom",
           key: atom.key,
-          bbox: atomVisualBBox(atom)
+          bbox: atomVisualBBox(atom),
+          center: screenPoint(atom.cart),
+          radius: (function () {
+            var b = atomVisualBBox(atom);
+            return Math.max(1, Math.min(b.maxX - b.minX, b.maxY - b.minY) / 2);
+          })()
         };
       });
 
       var bondObstacles = [];
+      var lineHalfWidth = Math.max(4, bondHaloWidth * 0.55);
+
+      function addLine(key1, key2, p1, p2) {
+        bondObstacles.push({
+          key1: key1,
+          key2: key2,
+          p1: p1,
+          p2: p2,
+          halfWidth: lineHalfWidth
+        });
+      }
 
       visibleBonds.forEach(function (bond) {
         var seg = bondSegment(bond);
 
         if (seg) {
-          bondObstacles.push({
-            type: "bond",
-            p1: seg.p1,
-            p2: seg.p2,
-            halfWidth: seg.halfWidth
-          });
+          addLine(bond.atom1Key, bond.atom2Key, seg.p1, seg.p2);
         }
       });
 
@@ -4698,15 +4654,8 @@
         Lines that are not in visibleBonds but are drawn as well: metal-Cg
         bonds of hapto rings (centroid mode) and user H-bond contacts.
       */
-      var lineHalfWidth = Math.max(4, bondHaloWidth * 0.55);
-
       haptoGroups.forEach(function (group) {
-        bondObstacles.push({
-          type: "bond",
-          p1: screenPoint(group.metal.cart),
-          p2: screenPoint(group.cart),
-          halfWidth: lineHalfWidth
-        });
+        addLine(group.metal.key, "", screenPoint(group.metal.cart), screenPoint(group.cart));
       });
 
       hydrogenBonds.forEach(function (hbond) {
@@ -4714,20 +4663,26 @@
         var acceptor = atomByKey[hbond.acceptorAtomKey];
 
         if (hydrogen && acceptor) {
-          bondObstacles.push({
-            type: "bond",
-            p1: screenPoint(hydrogen.cart),
-            p2: screenPoint(acceptor.cart),
-            halfWidth: lineHalfWidth
-          });
+          addLine(hydrogen.key, acceptor.key, screenPoint(hydrogen.cart), screenPoint(acceptor.cart));
         }
       });
 
+      /* directions of the lines leaving each atom */
+      var neighborAngles = {};
+
+      bondObstacles.forEach(function (obs) {
+        if (obs.key1) {
+          (neighborAngles[obs.key1] = neighborAngles[obs.key1] || []).push(screenAngle(obs.p1, obs.p2));
+        }
+
+        if (obs.key2) {
+          (neighborAngles[obs.key2] = neighborAngles[obs.key2] || []).push(screenAngle(obs.p2, obs.p1));
+        }
+      });
 
       /*
-        Put labels for front atoms first. That usually gives the visually
-        important labels the best positions.
-        Current convention: smaller z = closer.
+        Front atoms first in the greedy pass: the visually important labels
+        get the best positions. Convention: smaller z = closer.
       */
       var labelAtoms = atoms.filter(function (atom) {
         return atomLabelVisible(atom);
@@ -4735,121 +4690,193 @@
         return screenPoint(a.cart).z - screenPoint(b.cart).z;
       });
 
-      labelAtoms.forEach(function (atom) {
+      /*
+        Labels moved by hand (atom override labelOffset = { x, y } in Å,
+        screen right / up, center of the label glyphs relative to the atom
+        center) keep their place; the automatic labels avoid them.
+      */
+      var fixedPlacements = [];
+
+      labelAtoms = labelAtoms.filter(function (atom) {
+        var off = atomOverrideFor(atom).labelOffset;
+
+        if (!off || !isFinite(Number(off.x)) || !isFinite(Number(off.y))) {
+          return true;
+        }
+
         var text = atom.displayLabel || atom.label;
-        var style = styleForAtom(atom);
-        var atomBox = atomVisualBBox(atom);
-        var candidates = makeLabelCandidates(atom, atomBox, text, labelFontSize);
+        var c = screenPoint(atom.cart);
+        var w = estimateTextWidth(text, labelFontSize);
+        var ax = c.x + Number(off.x) * scale;
+        var ay = c.y - Number(off.y) * scale;
+        var x = ax - w / 2;
+        var y = ay + labelFontSize * 0.36;
 
-        var best = null;
+        var placement = {
+          score: 0,
+          x: x,
+          y: y,
+          bbox: labelBBox(x, y, text, labelFontSize, labelPadding),
+          style: styleForAtom(atom),
+          candidate: "manual"
+        };
 
-        candidates.forEach(function (cand) {
-          var box = labelBBox(
-            cand.x,
-            cand.y,
+        layout[atom.key] = placement;
+        fixedPlacements.push(placement);
+        return false;
+      });
+
+      var jobs = labelAtoms.map(function (atom) {
+        var text = atom.displayLabel || atom.label;
+
+        return {
+          atom: atom,
+          style: styleForAtom(atom),
+          center: screenPoint(atom.cart),
+          candidates: makeLabelCandidates(
+            atom,
             text,
             labelFontSize,
-            labelPadding
-          );
+            preferredLabelAngle(neighborAngles[atom.key] || [])
+          ).map(function (cand) {
+            cand.bbox = labelBBox(cand.x, cand.y, text, labelFontSize, labelPadding);
+            return cand;
+          })
+        };
+      });
 
-          var score = 0;
+      function scoreCandidate(job, cand, others) {
+        var atom = job.atom;
+        var box = cand.bbox;
+        var score = cand.preference;
 
-          /*
-            Aesthetic preference.
-          */
-          score += cand.preference * 5;
+        score += bboxOutOfCanvasPenalty(box);
 
-          /*
-            Stay inside SVG.
-          */
-          score += bboxOutOfCanvasPenalty(box);
+        /* other atoms (the own atom is kept clear by construction) */
+        atomObstacles.forEach(function (obs) {
+          if (obs.key === atom.key) {
+            return;
+          }
 
-          /*
-            Avoid atoms strongly.
-          */
-          atomObstacles.forEach(function (obs) {
-            var area = bboxOverlapArea(box, obs.bbox);
+          var area = bboxOverlapArea(box, obs.bbox);
 
-            if (area > 0) {
-              /*
-                Own atom overlap is especially ugly.
-              */
-              score += area * (obs.key === atom.key ? 100 : 45);
-            }
-          });
-
-          /*
-            Avoid already placed labels very strongly.
-          */
-          placed.forEach(function (pl) {
-            var area = bboxOverlapArea(box, pl.bbox);
-
-            if (area > 0) {
-              score += area * 130;
-            }
-          });
-
-          /*
-            Avoid bonds, but less strictly than atom/label overlaps.
-
-            Uses the actual bond centerline (segment), not its axis-aligned
-            bbox: for diagonal bonds that bbox is much larger than the
-            rendered stroke and falsely "blocks" directions that never
-            really cross the bond (this was the square-planar / NE-SE-SW-NW
-            labelling bug).
-          */
-          bondObstacles.forEach(function (obs) {
-            var dist = segmentToBBoxDistance(obs.p1, obs.p2, box);
-            var clearance = obs.halfWidth + 2;
-
-            if (dist < clearance) {
-              /*
-                Crossing (dist === 0) is penalized hardest; near-misses
-                taper off smoothly so the optimizer still prefers "close but
-                clear" over "far but still touching".
-              */
-              score += (clearance - dist) * 60 + (dist === 0 ? 400 : 0);
-            }
-          });
-
-          /*
-            Prefer labels not too far from their atom.
-          */
-          var c = screenPoint(atom.cart);
-          var bx = (box.minX + box.maxX) / 2;
-          var by = (box.minY + box.maxY) / 2;
-          var dx = bx - c.x;
-          var dy = by - c.y;
-
-          score += Math.sqrt(dx * dx + dy * dy) * 0.05;
-
-          if (!best || score < best.score) {
-            best = {
-              score: score,
-              x: cand.x,
-              y: cand.y,
-              bbox: box,
-              style: style,
-              candidate: cand.name
-            };
+          if (area > 0) {
+            score += area * 45;
           }
         });
 
-        if (!best) {
-          var c = screenPoint(atom.cart);
+        /* other labels: very strongly */
+        others.forEach(function (pl) {
+          var area = bboxOverlapArea(box, pl.bbox);
 
-          best = {
-            score: 0,
-            x: c.x + 5,
-            y: c.y - 5,
-            bbox: labelBBox(c.x + 5, c.y - 5, text, labelFontSize, labelPadding),
-            style: style,
-            candidate: "fallback"
-          };
+          if (area > 0) {
+            score += area * 130;
+          }
+        });
+
+        /*
+          Lines: actual centerline against the label box. Crossing is
+          penalized hardest; near misses taper off.
+        */
+        bondObstacles.forEach(function (obs) {
+          var dist = segmentToBBoxDistance(obs.p1, obs.p2, box);
+          var clearance = obs.halfWidth + 2;
+
+          if (dist < clearance) {
+            score += (clearance - dist) * 60 + (dist === 0 ? 400 : 0);
+          }
+        });
+
+        /*
+          Ownership: no other atom may look closer to the label than its
+          own (edge distances: label box to atom outline).
+        */
+        var ownObs = null;
+
+        for (var i = 0; i < atomObstacles.length; i++) {
+          if (atomObstacles[i].key === atom.key) {
+            ownObs = atomObstacles[i];
+            break;
+          }
         }
 
-        layout[atom.key] = best;
-        placed.push(best);
+        var ownDist = ownObs
+          ? Math.max(0, pointToBBoxDistance(ownObs.center, box) - ownObs.radius)
+          : 0;
+
+        atomObstacles.forEach(function (obs) {
+          if (obs.key === atom.key) {
+            return;
+          }
+
+          var d = Math.max(0, pointToBBoxDistance(obs.center, box) - obs.radius);
+          var margin = labelFontSize * 0.3;
+
+          if (d < ownDist + margin) {
+            score += (ownDist + margin - d) * 6;
+          }
+        });
+
+        return score;
+      }
+
+      function bestFor(job, others) {
+        var best = null;
+
+        job.candidates.forEach(function (cand) {
+          var score = scoreCandidate(job, cand, others);
+
+          if (!best || score < best.score) {
+            best = { score: score, cand: cand };
+          }
+        });
+
+        return best;
+      }
+
+      var chosen = [];
+
+      /* pass 1: greedy */
+      jobs.forEach(function (job, i) {
+        chosen[i] = bestFor(job, fixedPlacements.concat(chosen.slice(0, i))).cand;
+      });
+
+      /* passes 2-4: re-place every label knowing all the others */
+      for (var round = 0; round < 3; round++) {
+        var changed = false;
+
+        jobs.forEach(function (job, i) {
+          var others = fixedPlacements.concat(chosen.filter(function (c, j) {
+            return j !== i;
+          }));
+          var best = bestFor(job, others);
+
+          if (best && best.cand !== chosen[i]) {
+            var current = scoreCandidate(job, chosen[i], others);
+
+            if (best.score < current - 1e-6) {
+              chosen[i] = best.cand;
+              changed = true;
+            }
+          }
+        });
+
+        if (!changed) {
+          break;
+        }
+      }
+
+      jobs.forEach(function (job, i) {
+        var cand = chosen[i];
+
+        layout[job.atom.key] = {
+          score: 0,
+          x: cand.x,
+          y: cand.y,
+          bbox: cand.bbox,
+          style: job.style,
+          candidate: cand.name
+        };
       });
 
       return layout;
@@ -4862,6 +4889,24 @@
 
       var style = placement.style || styleForAtom(atom);
       var c = screenPoint(atom.cart);
+
+      /*
+        Hit area for dragging the label (topmost in the hit layer). Data:
+        the label's glyph center and the atom center in SVG units.
+      */
+      var labelText = atom.displayLabel || atom.label;
+      var labelW = estimateTextWidth(labelText, labelFontSize);
+      var anchorX = placement.x + labelW / 2;
+      var anchorY = placement.y - labelFontSize * 0.36;
+
+      labelHitItems.push(
+        "<rect data-label-key=\"" + escapeXml(atom.key) + "\"" +
+          " data-anchor-x=\"" + anchorX.toFixed(2) + "\" data-anchor-y=\"" + anchorY.toFixed(2) + "\"" +
+          " data-atom-x=\"" + c.x.toFixed(2) + "\" data-atom-y=\"" + c.y.toFixed(2) + "\"" +
+          " x=\"" + (placement.x - 2).toFixed(2) + "\" y=\"" + (placement.y - labelFontSize * 0.85).toFixed(2) + "\"" +
+          " width=\"" + (labelW + 4).toFixed(2) + "\" height=\"" + (labelFontSize * 1.05).toFixed(2) + "\"" +
+          " fill=\"transparent\" pointer-events=\"all\" style=\"cursor: move\"/>"
+      );
 
       var leader = "";
 
@@ -4889,7 +4934,7 @@
         This keeps labels readable even near bonds/ellipsoids.
       */
       return leader +
-        "<text x=\"" + placement.x.toFixed(2) +
+        "<text data-label-for=\"" + escapeXml(atom.key) + "\" x=\"" + placement.x.toFixed(2) +
         "\" y=\"" + placement.y.toFixed(2) +
         "\" font-family=\"Arial, sans-serif\" font-size=\"" + labelFontSize +
         "\" fill=\"" + (labelInk ? inkColor : (style.labelColor || "#111111")) +
@@ -4905,6 +4950,7 @@
 
     var drawItems = [];
     var hitItems = [];
+    var labelHitItems = [];
 
     /*
       Layer convention:
@@ -5787,6 +5833,7 @@
         "</g>" +
         "<g class=\"ortep-hit-layer\">" +
           hitItems.join("") +
+          labelHitItems.join("") +
         "</g>" +
       "</svg>";
 

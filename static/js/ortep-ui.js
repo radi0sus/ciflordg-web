@@ -337,7 +337,7 @@
         twoColoredBonds: false,
         bondWidthA: 0.09,
         bondShadows: false,
-        labelSizeA: 0.22,
+        labelSizeA: 0.35,
         showHydrogen: false,
         showHeteroatomHydrogen: true
       }
@@ -355,9 +355,9 @@
         ortepLineScale: 1.2,
         twoColoredBonds: false,
         bondColorCustom: "#000000",
-        bondWidthA: 0.09,
+        bondWidthA: 0.07,
         bondShadows: false,
-        labelSizeA: 0.22,
+        labelSizeA: 0.35,
         showHydrogen: false,
         showHeteroatomHydrogen: true
       }
@@ -866,6 +866,27 @@
 
     if (tag) {
       tag.hidden = !modified;
+    }
+
+    /*
+      The profile list shows the applied profile (also when it was applied
+      by a Diamond document, a project file, undo or reset).
+    */
+    var select = $("ortep-select-profile");
+
+    if (select) {
+      var wanted = appliedProfile ? appliedProfile.value : "";
+      var exists = Array.prototype.some.call(select.options, function (o) {
+        return o.value === wanted;
+      });
+
+      select.value = exists ? wanted : "";
+
+      var deleteButton = $("ortep-btn-delete-profile");
+
+      if (deleteButton) {
+        deleteButton.disabled = select.value.indexOf("user:") !== 0;
+      }
     }
   }
 
@@ -3114,6 +3135,8 @@
     if (xyzButton) {
       xyzButton.disabled = false;
     }
+
+    scheduleHistoryCheck(state);
   }
 
   function renderFragment(state) {
@@ -3221,6 +3244,8 @@
 
   function renderShell(state) {
     var ortep = ensureState(state);
+
+    updateHistoryButtons(state);
 
     if (!state.hasLoadedCif) {
       setText("ortep-status", "No CIF loaded.", "hint");
@@ -5209,6 +5234,11 @@
           INDIVIDUAL_STYLE_PROPS.forEach(function (prop) {
             clearOverrideProperty(state, item, prop);
           });
+
+          /* label moved by hand: automatic again */
+          if (item.type === "atom") {
+            clearOverrideProperty(state, item, "labelOffset");
+          }
         });
         refreshAfterSelectionEdit(state);
       });
@@ -5463,6 +5493,529 @@
     });
   }
 
+  /* -------------------------------------------------
+     Undo / redo / reset of the plot
+
+     A snapshot holds everything the plot shows: style settings (without
+     the export preferences PNG size and background, and without the
+     automatic drawing scale), the applied profile, atom/bond overrides
+     (colors, opacity, hidden items, label positions ...), the molecule and
+     expansion limits, the added H-bonds and the orientation. After every
+     redraw the snapshot is compared with the last one; changes within
+     0.5 s form one step (a slider pull, one rotation). Up to 20 steps; the
+     history starts again with every structure and is not saved in
+     project files.
+     ------------------------------------------------- */
+
+  var HISTORY_LIMIT = 20;
+  var HISTORY_DELAY = 500;
+
+  function historyOf(state) {
+    var ortep = ensureState(state);
+
+    if (!ortep.history) {
+      ortep.history = { undo: [], redo: [], current: null, timer: null };
+    }
+
+    return ortep.history;
+  }
+
+  function historySnapshot(state) {
+    var ortep = ensureState(state);
+    var settings = collectSettings(state);
+
+    delete settings.pngScale;
+    delete settings.plotBackground;
+
+    if (!settings.fixedDrawingScale) {
+      delete settings.projectionScale;
+    }
+
+    var view = ortep.viewState;
+
+    return {
+      settings: settings,
+      /* with the profile's own settings, so "modified" stays right after undo */
+      profile: appliedProfile ? JSON.parse(JSON.stringify(appliedProfile)) : null,
+      componentId: ortep.options.componentId || "",
+      expansion: {
+        maxAtoms: ortep.options.maxAtoms,
+        maxRadius: ortep.options.maxRadius,
+        maxDepth: ortep.options.maxDepth
+      },
+      atomOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.atomOverrides || {})),
+      bondOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.bondOverrides || {})),
+      hydrogenBonds: JSON.parse(JSON.stringify(ortep.addedHydrogenBonds || [])),
+      diamondSelected: ortep.diamond ? ortep.diamond.selected : null,
+      view: view && view.view
+        ? {
+            view: { x: view.view.x.slice(), y: view.view.y.slice(), z: view.view.z.slice() },
+            center: (view.center || [0, 0, 0]).slice()
+          }
+        : null
+    };
+  }
+
+  function scheduleHistoryCheck(state) {
+    var ortep = ensureState(state);
+    var history = historyOf(state);
+
+    updateHistoryButtons(state);
+
+    if (ortep.historyRestoring || !ortep.fragment) {
+      return;
+    }
+
+    clearTimeout(history.timer);
+    history.timer = setTimeout(function () {
+      commitHistory(state);
+    }, HISTORY_DELAY);
+  }
+
+  function commitHistory(state) {
+    var ortep = ensureState(state);
+    var history = historyOf(state);
+
+    history.timer = null;
+
+    if (ortep.historyRestoring || !ortep.fragment || !ortep.viewState) {
+      return;
+    }
+
+    /* not in the middle of a rotation or a label drag */
+    if (ortep.dragging || ortep.labelDrag) {
+      scheduleHistoryCheck(state);
+      return;
+    }
+
+    var snap = historySnapshot(state);
+    var key = JSON.stringify(snap);
+
+    if (!history.current) {
+      history.current = { snap: snap, key: key };
+      updateHistoryButtons(state);
+      return;
+    }
+
+    if (key === history.current.key) {
+      return;
+    }
+
+    history.undo.push(history.current);
+
+    if (history.undo.length > HISTORY_LIMIT) {
+      history.undo.shift();
+    }
+
+    history.redo = [];
+    history.current = { snap: snap, key: key };
+    updateHistoryButtons(state);
+  }
+
+  function restoreSnapshot(state, snap) {
+    var ortep = ensureState(state);
+
+    if (!ortep.model || !snap) {
+      return;
+    }
+
+    ortep.historyRestoring = true;
+
+    try {
+      var previousAddH = ortep.options.addMissingHydrogenAtoms;
+      var exp = snap.expansion || {};
+      var fragmentChanged =
+        (snap.componentId || "") !== (ortep.options.componentId || "") ||
+        exp.maxAtoms !== ortep.options.maxAtoms ||
+        exp.maxRadius !== ortep.options.maxRadius ||
+        exp.maxDepth !== ortep.options.maxDepth;
+
+      applySettingsToOptions(ortep.options, snap.settings);
+      fragmentChanged = fragmentChanged || previousAddH !== ortep.options.addMissingHydrogenAtoms;
+
+      ortep.options.maxAtoms = exp.maxAtoms;
+      ortep.options.maxRadius = exp.maxRadius;
+      ortep.options.maxDepth = exp.maxDepth;
+
+      appliedProfile = snap.profile ? JSON.parse(JSON.stringify(snap.profile)) : null;
+
+      try {
+        if (appliedProfile) {
+          window.localStorage.setItem(APPLIED_PROFILE_KEY, JSON.stringify(appliedProfile));
+        } else {
+          window.localStorage.removeItem(APPLIED_PROFILE_KEY);
+        }
+      } catch (e) {
+        /* storage unavailable */
+      }
+
+      saveSettingsNow(state);
+
+      if (fragmentChanged) {
+        saveCurrentHydrogenBonds(state);
+        ortep.options.componentId = snap.componentId || "";
+        fillComponentSelect(state);
+        writeStateToControls(state);
+        renderFragment(state);
+      }
+
+      ortep.displayOptions.atomOverrides = JSON.parse(JSON.stringify(snap.atomOverrides || {}));
+      ortep.displayOptions.bondOverrides = JSON.parse(JSON.stringify(snap.bondOverrides || {}));
+      ortep.addedHydrogenBonds = JSON.parse(JSON.stringify(snap.hydrogenBonds || []));
+      saveCurrentHydrogenBonds(state);
+
+      if (ortep.diamond && snap.diamondSelected !== null && snap.diamondSelected !== undefined) {
+        ortep.diamond.selected = snap.diamondSelected;
+      }
+
+      if (snap.view && ortep.viewState) {
+        ortep.viewState.view = JSON.parse(JSON.stringify(snap.view.view));
+        ortep.viewState.center = snap.view.center.slice();
+      }
+
+      writeStateToControls(state);
+      updateProfileIndicator(state);
+      renderOverrideTables(state);
+      renderSelectedOverride(state);
+      renderSvgOnly(state);
+    } finally {
+      ortep.historyRestoring = false;
+    }
+  }
+
+  function undoPlot(state) {
+    var history = historyOf(state);
+
+    commitHistory(state);
+
+    if (!history.undo.length) {
+      return;
+    }
+
+    history.redo.push(history.current);
+    history.current = history.undo.pop();
+    restoreSnapshot(state, history.current.snap);
+    history.current = { snap: historySnapshot(state), key: JSON.stringify(historySnapshot(state)) };
+    updateHistoryButtons(state);
+  }
+
+  function redoPlot(state) {
+    var history = historyOf(state);
+
+    commitHistory(state);
+
+    if (!history.redo.length) {
+      return;
+    }
+
+    history.undo.push(history.current);
+    history.current = history.redo.pop();
+    restoreSnapshot(state, history.current.snap);
+    history.current = { snap: historySnapshot(state), key: JSON.stringify(historySnapshot(state)) };
+    updateHistoryButtons(state);
+  }
+
+  /*
+    Reset to the chosen standard: the applied profile (for a Diamond
+    document the chosen Diamond picture, with its probability), individual
+    colors / opacity / reflectance / line style / two-colored / label
+    visibility and label positions removed, orientation as at the start
+    (the Diamond view or the automatic one). Hidden atoms and bonds and
+    added H-bonds stay. One undo step.
+  */
+  function resetPlotToStandard(state) {
+    var ortep = ensureState(state);
+
+    if (!ortep.model || !ortep.fragment) {
+      return;
+    }
+
+    commitHistory(state);
+
+    var settings = {};
+    var name = "defaults";
+    var diamondPicture = null;
+    var info = ortep.diamond;
+
+    if (info && Array.isArray(info.pictures)) {
+      diamondPicture = info.pictures.filter(function (p) {
+        return p.index === info.selected;
+      })[0] || null;
+    }
+
+    if (appliedProfile && appliedProfile.value.indexOf("builtin:") === 0 && BUILTIN_PROFILES[appliedProfile.value.slice(8)]) {
+      var key = appliedProfile.value.slice(8);
+
+      settings = diamondPicture && diamondPicture.profileKey === key
+        ? diamondPictureSettings(diamondPicture).settings
+        : BUILTIN_PROFILES[key].settings;
+      name = BUILTIN_PROFILES[key].name;
+    } else if (appliedProfile && appliedProfile.value.indexOf("user:") === 0) {
+      var own = loadUserProfiles()[appliedProfile.value.slice(5)];
+
+      if (own) {
+        settings = own;
+        name = appliedProfile.name;
+      }
+    }
+
+    var keepProfile = appliedProfile ? { value: appliedProfile.value, name: appliedProfile.name } : null;
+
+    ortep.historyRestoring = true;
+
+    try {
+      replaceAllSettings(state, settings, "Reset to \u201c" + name + "\u201d.");
+
+      if (keepProfile) {
+        setAppliedProfile(state, keepProfile.value, keepProfile.name);
+      }
+
+      var overrides = ortep.displayOptions.atomOverrides || {};
+
+      Object.keys(overrides).forEach(function (k) {
+        if (overrides[k] && overrides[k].labelOffset) {
+          delete overrides[k].labelOffset;
+          cleanupAtomOverride(state, k);
+        }
+      });
+
+      if (ortep.fragment) {
+        ortep.viewState = CIFLord.OrtepSvg.makeViewState(ortep.fragment, {
+          probability: ortep.options.probability,
+          ellipsoidScale: 1,
+          model: ortep.model
+        });
+
+        var v = diamondPicture && diamondPicture.view;
+
+        if (isPlainObject(v) && Array.isArray(v.x) && Array.isArray(v.y) && Array.isArray(v.z)) {
+          ortep.viewState.view = { x: v.x.map(Number), y: v.y.map(Number), z: v.z.map(Number) };
+        }
+      }
+
+      updateProfileIndicator(state);
+      renderOverrideTables(state);
+      renderSelectedOverride(state);
+      renderSvgOnly(state);
+    } finally {
+      ortep.historyRestoring = false;
+    }
+
+    commitHistory(state);
+  }
+
+  function updateHistoryButtons(state) {
+    var history = historyOf(state);
+    var ready = !!ensureState(state).fragment;
+    var undoButton = $("ortep-btn-undo");
+    var redoButton = $("ortep-btn-redo");
+    var resetButton = $("ortep-btn-reset-plot");
+
+    if (undoButton) {
+      undoButton.disabled = !ready || !history.undo.length;
+    }
+
+    if (redoButton) {
+      redoButton.disabled = !ready || !history.redo.length;
+    }
+
+    if (resetButton) {
+      resetButton.disabled = !ready;
+    }
+  }
+
+  function ortepTabActive() {
+    var page = document.getElementById("tab-ortep");
+
+    return !!(page && page.classList.contains("active"));
+  }
+
+  function bindHistoryControls(state) {
+    var undoButton = $("ortep-btn-undo");
+    var redoButton = $("ortep-btn-redo");
+    var resetButton = $("ortep-btn-reset-plot");
+
+    if (undoButton) {
+      undoButton.addEventListener("click", function () {
+        undoPlot(state);
+      });
+    }
+
+    if (redoButton) {
+      redoButton.addEventListener("click", function () {
+        redoPlot(state);
+      });
+    }
+
+    if (resetButton) {
+      resetButton.addEventListener("click", function () {
+        resetPlotToStandard(state);
+      });
+    }
+
+    /* Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y -- only in the ORTEP tab, not while typing */
+    document.addEventListener("keydown", function (event) {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey || !ortepTabActive()) {
+        return;
+      }
+
+      var t = event.target;
+      var tag = t && t.tagName ? t.tagName.toLowerCase() : "";
+      var typing = tag === "textarea" || (t && t.isContentEditable) ||
+        (tag === "input" && ["text", "number", "search", "email", "url", "password"].indexOf((t.type || "text").toLowerCase()) >= 0);
+
+      if (typing) {
+        return;
+      }
+
+      var k = String(event.key || "").toLowerCase();
+
+      if (k === "z" && !event.shiftKey) {
+        event.preventDefault();
+        undoPlot(state);
+      } else if ((k === "z" && event.shiftKey) || (k === "y" && !event.shiftKey)) {
+        event.preventDefault();
+        redoPlot(state);
+      }
+    });
+
+    updateHistoryButtons(state);
+  }
+
+  /* -------------------------------------------------
+     Labels moved by hand: atom override labelOffset = { x, y } in Å
+     (screen right / up, label center relative to the atom center).
+     Drag = move, double-click = automatic again.
+     ------------------------------------------------- */
+
+  function cleanupAtomOverride(state, key) {
+    var overrides = ensureState(state).displayOptions.atomOverrides;
+
+    if (overrides[key] && !Object.keys(overrides[key]).length) {
+      delete overrides[key];
+    }
+  }
+
+  function startLabelDrag(state, hit, event) {
+    var ortep = ensureState(state);
+    var svg = hit.ownerSVGElement;
+    var key = hit.getAttribute("data-label-key");
+    var text = svg ? svg.querySelector("text[data-label-for=\"" + (window.CSS && CSS.escape ? CSS.escape(key) : key) + "\"]") : null;
+
+    ortep.labelDrag = {
+      key: key,
+      svg: svg,
+      hit: hit,
+      text: text,
+      startX: event.clientX,
+      startY: event.clientY,
+      anchorX: Number(hit.getAttribute("data-anchor-x")),
+      anchorY: Number(hit.getAttribute("data-anchor-y")),
+      atomX: Number(hit.getAttribute("data-atom-x")),
+      atomY: Number(hit.getAttribute("data-atom-y")),
+      scale: svg ? Number(svg.getAttribute("data-projection-scale")) : NaN,
+      dx: 0,
+      dy: 0,
+      moved: false
+    };
+  }
+
+  /* client pixels -> SVG units (the plot may be shown scaled) */
+  function svgUnitsPerPixel(svg) {
+    var m = svg && svg.getScreenCTM ? svg.getScreenCTM() : null;
+
+    return m && m.a ? 1 / m.a : 1;
+  }
+
+  function moveLabelDrag(state, event) {
+    var drag = ensureState(state).labelDrag;
+    var k = svgUnitsPerPixel(drag.svg);
+    var px = event.clientX - drag.startX;
+    var py = event.clientY - drag.startY;
+
+    if (!drag.moved && Math.sqrt(px * px + py * py) <= 3) {
+      return;
+    }
+
+    drag.moved = true;
+    drag.dx = px * k;
+    drag.dy = py * k;
+
+    var t = "translate(" + drag.dx.toFixed(2) + " " + drag.dy.toFixed(2) + ")";
+
+    if (drag.text) {
+      drag.text.setAttribute("transform", t);
+    }
+
+    drag.hit.setAttribute("transform", t);
+  }
+
+  function endLabelDrag(state, event) {
+    var ortep = ensureState(state);
+    var drag = ortep.labelDrag;
+
+    ortep.labelDrag = null;
+
+    if (!drag.moved) {
+      /* a plain click on a label selects its atom (see bindSvgSelection) */
+      ortep.pressItem = { atomKey: drag.key, bondKey: "", hbondKey: "" };
+      ortep.dragMoved = false;
+      return;
+    }
+
+    if (!isFinite(drag.scale) || drag.scale <= 0) {
+      renderSvgOnly(state);
+      return;
+    }
+
+    var ax = drag.anchorX + drag.dx;
+    var ay = drag.anchorY + drag.dy;
+    var overrides = ortep.displayOptions.atomOverrides;
+
+    overrides[drag.key] = Object.assign({}, overrides[drag.key] || {}, {
+      labelOffset: {
+        x: Math.round((ax - drag.atomX) / drag.scale * 1000) / 1000,
+        y: Math.round((drag.atomY - ay) / drag.scale * 1000) / 1000
+      }
+    });
+
+    /* the click that follows the drag must not change the selection */
+    ortep.dragMoved = true;
+
+    setTimeout(function () {
+      ortep.dragMoved = false;
+    }, 0);
+
+    renderSvgOnly(state);
+  }
+
+  function resetAllLabelPositions(state) {
+    var ortep = ensureState(state);
+    var overrides = ortep.displayOptions.atomOverrides || {};
+    var count = 0;
+
+    Object.keys(overrides).forEach(function (key) {
+      if (overrides[key] && overrides[key].labelOffset) {
+        delete overrides[key].labelOffset;
+        cleanupAtomOverride(state, key);
+        count++;
+      }
+    });
+
+    renderSvgOnly(state);
+    return count;
+  }
+
+  function bindLabelReset(state) {
+    var button = $("ortep-btn-labels-auto");
+
+    if (button) {
+      button.addEventListener("click", function () {
+        resetAllLabelPositions(state);
+      });
+    }
+  }
+
   function bindMouseRotation(state) {
     var svgBox = $("ortep-svg-output");
 
@@ -5474,6 +6027,17 @@
       var ortep = ensureState(state);
 
       if (!ortep.fragment || !ortep.viewState) {
+        return;
+      }
+
+      /* drag a label (no modifier keys): move it by hand */
+      var labelHit = event.target && event.target.closest
+        ? event.target.closest("[data-label-key]")
+        : null;
+
+      if (labelHit && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.button === 0) {
+        startLabelDrag(state, labelHit, event);
+        event.preventDefault();
         return;
       }
 
@@ -5504,6 +6068,11 @@
 
     window.addEventListener("mousemove", function (event) {
       var ortep = ensureState(state);
+
+      if (ortep.labelDrag) {
+        moveLabelDrag(state, event);
+        return;
+      }
 
       if (!ortep.dragging || !ortep.lastMouse || !ortep.viewState) {
         return;
@@ -5550,10 +6119,20 @@
       }
     });
 
-    window.addEventListener("mouseup", function () {
+    window.addEventListener("mouseup", function (event) {
       var ortep = ensureState(state);
 
+      if (ortep.labelDrag) {
+        endLabelDrag(state, event);
+      }
+
+      var wasRotating = ortep.dragging && ortep.dragMoved;
+
       ortep.dragging = false;
+
+      if (wasRotating) {
+        scheduleHistoryCheck(state);
+      }
       ortep.lastMouse = null;
 
       setTimeout(function () {
@@ -5561,10 +6140,27 @@
       }, 0);
     });
 
-    svgBox.addEventListener("dblclick", function () {
+    svgBox.addEventListener("dblclick", function (event) {
       var ortep = ensureState(state);
 
       if (!ortep.fragment || !ortep.model) {
+        return;
+      }
+
+      /* double-click on a label: back to automatic placement */
+      var labelHit = event.target && event.target.closest
+        ? event.target.closest("[data-label-key]")
+        : null;
+
+      if (labelHit) {
+        var ov = ortep.displayOptions.atomOverrides[labelHit.getAttribute("data-label-key")];
+
+        if (ov && ov.labelOffset) {
+          delete ov.labelOffset;
+          cleanupAtomOverride(state, labelHit.getAttribute("data-label-key"));
+          renderSvgOnly(state);
+        }
+
         return;
       }
 
@@ -5941,6 +6537,8 @@
       bindSelectionBar(state);
       bindMouseRotation(state);
       bindDiamondPictureSelect(state);
+      bindLabelReset(state);
+      bindHistoryControls(state);
 
       buildSegmentedControls();
       bindRememberedSections();
