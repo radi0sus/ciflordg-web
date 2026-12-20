@@ -4476,7 +4476,13 @@
          label is taken out and placed again with all other labels known,
          until nothing changes (at most 3 rounds).
     */
-    var LABEL_DIRECTIONS = 24;
+    /*
+      options.fastLabels (while the view is being rotated): 8 directions,
+      one ring, no refinement passes; the full placement follows when the
+      mouse is released.
+    */
+    var fastLabels = options.fastLabels === true;
+    var LABEL_DIRECTIONS = fastLabels ? 8 : 24;
 
     function angleDifference(a, b) {
       var d = Math.abs(a - b) % (2 * Math.PI);
@@ -4559,7 +4565,7 @@
       var gap = Math.max(1.5, labelGap * 0.75) + Math.max(0, labelAtomClearance + 6);
       var candidates = [];
 
-      for (var ring = 0; ring < 2; ring++) {
+      for (var ring = 0; ring < (fastLabels ? 1 : 2); ring++) {
         for (var k = 0; k < LABEL_DIRECTIONS; k++) {
           var t = 2 * Math.PI * k / LABEL_DIRECTIONS;
           var ux = Math.cos(t);
@@ -4745,32 +4751,94 @@
         };
       });
 
-      function scoreCandidate(job, cand, others) {
-        var atom = job.atom;
-        var box = cand.bbox;
-        var score = cand.preference;
+      /*
+        Speed (large fragments, e.g. networks with 250 labels): a uniform
+        grid finds the atoms and lines near a candidate, and everything that
+        does not depend on the other labels (preference, plot edge, atoms,
+        lines, ownership) is scored once per candidate. The passes then
+        only add the label-label overlaps.
+      */
+      var cellSize = Math.max(40, labelFontSize * 3);
+      var atomGrid = {};
+      var bondGrid = {};
 
-        score += bboxOutOfCanvasPenalty(box);
+      function cellRange(minX, minY, maxX, maxY, fn) {
+        var x0 = Math.floor(minX / cellSize);
+        var x1 = Math.floor(maxX / cellSize);
+        var y0 = Math.floor(minY / cellSize);
+        var y1 = Math.floor(maxY / cellSize);
 
-        /* other atoms (the own atom is kept clear by construction) */
-        atomObstacles.forEach(function (obs) {
-          if (obs.key === atom.key) {
+        for (var gx = x0; gx <= x1; gx++) {
+          for (var gy = y0; gy <= y1; gy++) {
+            fn(gx + "," + gy);
+          }
+        }
+      }
+
+      function gridInsert(grid, index, minX, minY, maxX, maxY) {
+        cellRange(minX, minY, maxX, maxY, function (k) {
+          (grid[k] = grid[k] || []).push(index);
+        });
+      }
+
+      var queryStamp = 0;
+      var atomSeen = new Int32Array(atomObstacles.length);
+      var bondSeen = new Int32Array(bondObstacles.length);
+
+      function gridQuery(grid, seen, minX, minY, maxX, maxY) {
+        var out = [];
+
+        queryStamp++;
+        cellRange(minX, minY, maxX, maxY, function (k) {
+          var list = grid[k];
+
+          if (!list) {
             return;
           }
 
-          var area = bboxOverlapArea(box, obs.bbox);
-
-          if (area > 0) {
-            score += area * 45;
+          for (var n = 0; n < list.length; n++) {
+            if (seen[list[n]] !== queryStamp) {
+              seen[list[n]] = queryStamp;
+              out.push(list[n]);
+            }
           }
         });
 
-        /* other labels: very strongly */
-        others.forEach(function (pl) {
-          var area = bboxOverlapArea(box, pl.bbox);
+        return out;
+      }
 
-          if (area > 0) {
-            score += area * 130;
+      var atomIndexByKey = {};
+
+      atomObstacles.forEach(function (obs, i) {
+        atomIndexByKey[obs.key] = i;
+        gridInsert(atomGrid, i, obs.bbox.minX, obs.bbox.minY, obs.bbox.maxX, obs.bbox.maxY);
+      });
+
+      bondObstacles.forEach(function (obs, i) {
+        var pad = obs.halfWidth + 2;
+
+        gridInsert(bondGrid, i,
+          Math.min(obs.p1.x, obs.p2.x) - pad, Math.min(obs.p1.y, obs.p2.y) - pad,
+          Math.max(obs.p1.x, obs.p2.x) + pad, Math.max(obs.p1.y, obs.p2.y) + pad);
+      });
+
+      var ownershipMargin = labelFontSize * 0.3;
+
+      function staticScore(job, cand) {
+        var atom = job.atom;
+        var box = cand.bbox;
+        var score = cand.preference + bboxOutOfCanvasPenalty(box);
+
+        /* other atoms (the own atom is kept clear by construction) */
+        gridQuery(atomGrid, atomSeen, box.minX, box.minY, box.maxX, box.maxY).forEach(function (i) {
+          var obs = atomObstacles[i];
+
+          if (obs.key !== atom.key) {
+            var area = bboxOverlapArea(box, obs.bbox);
+
+            if (area > 0) {
+              score += area * 45;
+            }
           }
         });
 
@@ -4778,7 +4846,8 @@
           Lines: actual centerline against the label box. Crossing is
           penalized hardest; near misses taper off.
         */
-        bondObstacles.forEach(function (obs) {
+        gridQuery(bondGrid, bondSeen, box.minX, box.minY, box.maxX, box.maxY).forEach(function (i) {
+          var obs = bondObstacles[i];
           var dist = segmentToBBoxDistance(obs.p1, obs.p2, box);
           var clearance = obs.halfWidth + 2;
 
@@ -4791,31 +4860,47 @@
           Ownership: no other atom may look closer to the label than its
           own (edge distances: label box to atom outline).
         */
-        var ownObs = null;
-
-        for (var i = 0; i < atomObstacles.length; i++) {
-          if (atomObstacles[i].key === atom.key) {
-            ownObs = atomObstacles[i];
-            break;
-          }
-        }
-
+        var ownObs = atomObstacles[atomIndexByKey[atom.key]];
         var ownDist = ownObs
           ? Math.max(0, pointToBBoxDistance(ownObs.center, box) - ownObs.radius)
           : 0;
+        var reach = ownDist + ownershipMargin;
 
-        atomObstacles.forEach(function (obs) {
+        gridQuery(atomGrid, atomSeen, box.minX - reach, box.minY - reach, box.maxX + reach, box.maxY + reach).forEach(function (i) {
+          var obs = atomObstacles[i];
+
           if (obs.key === atom.key) {
             return;
           }
 
           var d = Math.max(0, pointToBBoxDistance(obs.center, box) - obs.radius);
-          var margin = labelFontSize * 0.3;
 
-          if (d < ownDist + margin) {
-            score += (ownDist + margin - d) * 6;
+          if (d < reach) {
+            score += (reach - d) * 6;
           }
         });
+
+        return score;
+      }
+
+      jobs.forEach(function (job) {
+        job.candidates.forEach(function (cand) {
+          cand.staticScore = staticScore(job, cand);
+        });
+      });
+
+      /* other labels: very strongly (cheap box test first) */
+      function scoreCandidate(job, cand, others) {
+        var box = cand.bbox;
+        var score = cand.staticScore;
+
+        for (var n = 0; n < others.length; n++) {
+          var o = others[n].bbox;
+
+          if (o.maxX > box.minX && o.minX < box.maxX && o.maxY > box.minY && o.minY < box.maxY) {
+            score += bboxOverlapArea(box, o) * 130;
+          }
+        }
 
         return score;
       }
@@ -4842,7 +4927,7 @@
       });
 
       /* passes 2-4: re-place every label knowing all the others */
-      for (var round = 0; round < 3; round++) {
+      for (var round = 0; round < (fastLabels ? 0 : 3); round++) {
         var changed = false;
 
         jobs.forEach(function (job, i) {

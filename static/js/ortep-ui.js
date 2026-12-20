@@ -3071,6 +3071,9 @@
       bondShadows: ortep.options.bondShadows,
       zeroBondGap: ortep.options.zeroBondGap,
 
+      /* quick label placement while rotating; full placement on release */
+      fastLabels: !!(ortep.dragging && ortep.dragMoved),
+
       viewState: ortep.viewState,
       displayOptions: ortep.displayOptions,
       hydrogenBonds: ortep.addedHydrogenBonds
@@ -6131,7 +6134,8 @@
       ortep.dragging = false;
 
       if (wasRotating) {
-        scheduleHistoryCheck(state);
+        /* full label placement after the quick one used while rotating */
+        renderSvgOnly(state);
       }
       ortep.lastMouse = null;
 
