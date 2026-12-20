@@ -962,3 +962,40 @@
 .ortep-selection-field > span {
   white-space: nowrap;
 }
+
+
+/* selection bar: rows and actions */
+.ortep-selection-bar {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.ortep-selection-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 0.75rem;
+}
+
+.ortep-selection-row[hidden],
+.ortep-selection-actions[hidden] {
+  display: none;
+}
+
+.ortep-selection-summary {
+  flex: 1 1 auto;
+}
+
+.ortep-selection-add {
+  gap: 0.3rem;
+}
+
+.ortep-selection-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.ortep-selection-actions button {
+  white-space: nowrap;
+}

@@ -557,7 +557,7 @@
                 <h2>SVG output</h2>
                 <p class="hint">
                   Drag the SVG to rotate the view. Double-click to reset the view.
-                  Click an atom or bond to select it; Alt-click (Option-click) adds it to or removes it from the selection; click on empty space clears the selection. Drag a label to move it; double-click a label to place it automatically again.
+                  Click an atom or bond to select it; Alt-click (Option-click) adds it to or removes it from the selection; click on empty space clears the selection. Drag a label or value to move it; double-click it to place it automatically again. The bar below the plot offers the actions for the selection (2 atoms: distance, contact, bond; 3 atoms: angle).
                   Shift-click an atom toggles its label.
                   Ctrl-click or Cmd-click an atom, bond, or hydrogen bond hides/removes it.
                   Shift+Ctrl-click or Shift+Cmd-click an atom shows attached coordinate H atoms.
@@ -573,7 +573,17 @@
             <div id="ortep-svg-output" class="ortep-svg-box"></div>
 
             <div id="ortep-selection-bar" class="ortep-selection-bar" hidden>
-              <span id="ortep-selection-summary" class="ortep-selection-summary"></span>
+              <div class="ortep-selection-row">
+                <span id="ortep-selection-summary" class="ortep-selection-summary"></span>
+                <label class="ortep-selection-field ortep-selection-add" title="A plain click adds an atom, bond or value to the selection or removes it (like Alt-click)">
+                  <input id="ortep-opt-add-to-selection" type="checkbox">
+                  <span>Add to selection</span>
+                </label>
+                <button id="ortep-btn-show-hidden" type="button" title="Show all hidden atoms and bonds again" hidden>Show hidden</button>
+                <button id="ortep-selection-clear" type="button">Clear</button>
+              </div>
+              <div id="ortep-selection-actions" class="ortep-selection-actions" hidden></div>
+              <div id="ortep-selection-style" class="ortep-selection-row" hidden>
               <label class="ortep-selection-field" title="Color of the selected atoms and bonds">
                 <span>Color</span>
                 <input id="ortep-selection-color" type="color" value="#808080">
@@ -610,7 +620,7 @@
               </label>
               <button id="ortep-selection-reset" type="button" title="Reset all individual settings of the selected atoms and bonds (color, opacity, reflectance, line style, bond colors, label) to the style">Reset</button>
               <button id="ortep-selection-add-bonds" type="button" title="Add the bonds of the selected atoms to the selection">+ bonds</button>
-              <button id="ortep-selection-clear" type="button">Clear</button>
+              </div>
             </div>
             <div id="ortep-symmetry-notes" class="ortep-symmetry-notes hint"></div>
           </section>

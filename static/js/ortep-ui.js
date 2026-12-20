@@ -3074,6 +3074,11 @@
       /* quick label placement while rotating; full placement on release */
       fastLabels: !!(ortep.dragging && ortep.dragMoved),
 
+      /* added distances as contacts / values, measurements */
+      contacts: contactsForPlot(state),
+      measurements: measurementsForPlot(state),
+      measureOffsets: ortep.measureOffsets || {},
+
       viewState: ortep.viewState,
       displayOptions: ortep.displayOptions,
       hydrogenBonds: ortep.addedHydrogenBonds
@@ -3142,8 +3147,10 @@
     scheduleHistoryCheck(state);
   }
 
-  function renderFragment(state) {
+  function renderFragment(state, opts) {
     var ortep = ensureState(state);
+    var keepView = !!(opts && opts.keepView && ortep.viewState && ortep.viewState.view);
+    var keptView = keepView ? JSON.parse(JSON.stringify(ortep.viewState.view)) : null;
 
     if (!ortep.model) {
       return;
@@ -3170,6 +3177,8 @@
     );
 
     ortep.fragment = fragment;
+    ortep.structureSig = structureSignature(state).all;
+    ortep.contactsSig = contactsSignature(state);
 
     restoreHydrogenBondsForCurrentComponent(state);
 
@@ -3178,6 +3187,10 @@
       ellipsoidScale: 1,
       model: ortep.model
     });
+
+    if (keptView) {
+      ortep.viewState.view = keptView;
+    }
 
     var symmetryBox = $("ortep-symmetry-notes");
 
@@ -3205,6 +3218,8 @@
 
     try {
       ortep.model = CIFLord.OrtepSvg.parseCif(state.parsedCif);
+      ortep.customBondSig = structureSignature(state).bonds;
+      syncCustomBonds(state);
       ortep.components = buildBondComponents(ortep.model);
       ortep.sourceFilename = state.fileName || "";
 
@@ -3233,7 +3248,7 @@
           " · " +
           ortep.model.atoms.length +
           " atoms · " +
-          ortep.model.bonds.length +
+          ortep.model.bonds.filter(function (b) { return !b.custom; }).length +
           " CIF bonds · " +
           ortep.model.adpCount +
           " anisotropic ADPs",
@@ -3308,7 +3323,7 @@
           " · " +
           ortep.model.atoms.length +
           " atoms · " +
-          ortep.model.bonds.length +
+          ortep.model.bonds.filter(function (b) { return !b.custom; }).length +
           " CIF bonds · " +
           ortep.model.adpCount +
           " anisotropic ADPs",
@@ -3353,6 +3368,12 @@
 
     if (xyzButton) {
       xyzButton.disabled = !enabled;
+    }
+
+    /* added distances may have changed in the Interatomic Distances tab */
+    if (ortep.initialized && ortep.fragment) {
+      refreshContacts(state);
+      renderSelectionBar(state);
     }
   }
 
@@ -4813,6 +4834,14 @@
 
   var SELECTION_ACCENT = "#f97316";
 
+  function measureKeyExists(state, key) {
+    var box = $("ortep-svg-output");
+
+    return !!(box && Array.prototype.some.call(box.querySelectorAll("[data-measure-key]"), function (el) {
+      return el.getAttribute("data-measure-key") === key;
+    }));
+  }
+
   function selectionList(state) {
     var ortep = ensureState(state);
     var fragment = ortep.fragment;
@@ -4827,7 +4856,10 @@
       var item = ortep.selection[i];
       var ok = item && (
         (item.type === "atom" && findAtomByKey(fragment, item.key)) ||
-        (item.type === "bond" && findBondByKey(fragment, item.key))
+        (item.type === "bond" && findBondByKey(fragment, item.key)) ||
+        (item.type === "contact" && addedDistanceById(state, item.key) &&
+          ortepModeOf(addedDistanceById(state, item.key)) === "contact") ||
+        (item.type === "measure" && measureKeyExists(state, item.key))
       );
 
       if (!ok) {
@@ -4852,7 +4884,7 @@
 
   function setSelection(state, items) {
     ensureState(state).selection = (items || []).filter(function (item) {
-      return item && (item.type === "atom" || item.type === "bond");
+      return item && (item.type === "atom" || item.type === "bond" || item.type === "contact" || item.type === "measure");
     }).map(function (item) {
       return { type: item.type, key: item.key };
     });
@@ -4896,8 +4928,19 @@
     var atoms = {};
     var bonds = {};
 
+    var contacts = {};
+    var measures = {};
+
     list.forEach(function (item) {
-      (item.type === "atom" ? atoms : bonds)[item.key] = true;
+      if (item.type === "atom") {
+        atoms[item.key] = true;
+      } else if (item.type === "bond") {
+        bonds[item.key] = true;
+      } else if (item.type === "contact") {
+        contacts[item.key] = true;
+      } else if (item.type === "measure") {
+        measures[item.key] = true;
+      }
     });
 
     if (!list.length) {
@@ -4927,6 +4970,43 @@
       layer.appendChild(mark);
     });
 
+    Array.prototype.forEach.call(svg.querySelectorAll(".ortep-hit-layer [data-contact-key]"), function (line) {
+      if (!contacts[line.getAttribute("data-contact-key")]) {
+        return;
+      }
+
+      var mark = document.createElementNS(ns, "line");
+
+      ["x1", "y1", "x2", "y2"].forEach(function (a) {
+        mark.setAttribute(a, line.getAttribute(a));
+      });
+      mark.setAttribute("stroke", SELECTION_ACCENT);
+      mark.setAttribute("stroke-opacity", "0.45");
+      mark.setAttribute("stroke-width", "9");
+      mark.setAttribute("stroke-linecap", "round");
+      layer.appendChild(mark);
+    });
+
+    Array.prototype.forEach.call(svg.querySelectorAll(".ortep-hit-layer [data-measure-key]"), function (rect) {
+      if (!measures[rect.getAttribute("data-measure-key")]) {
+        return;
+      }
+
+      var mark = document.createElementNS(ns, "rect");
+
+      ["x", "y", "width", "height", "transform"].forEach(function (a) {
+        if (rect.getAttribute(a)) {
+          mark.setAttribute(a, rect.getAttribute(a));
+        }
+      });
+      mark.setAttribute("fill", "none");
+      mark.setAttribute("stroke", SELECTION_ACCENT);
+      mark.setAttribute("stroke-width", "2");
+      mark.setAttribute("stroke-dasharray", "4 2");
+      mark.setAttribute("rx", "3");
+      layer.appendChild(mark);
+    });
+
     Array.prototype.forEach.call(svg.querySelectorAll(".ortep-hit-layer [data-atom-key]"), function (circle) {
       if (!atoms[circle.getAttribute("data-atom-key")]) {
         return;
@@ -4950,6 +5030,10 @@
   }
 
   function overridesFor(state, item) {
+    if (item.type !== "atom" && item.type !== "bond") {
+      return {};
+    }
+
     var display = ensureState(state).displayOptions;
     var store = item.type === "atom" ? display.atomOverrides : display.bondOverrides;
 
@@ -4958,6 +5042,10 @@
   }
 
   function clearOverrideProperty(state, item, prop) {
+    if (item.type !== "atom" && item.type !== "bond") {
+      return;
+    }
+
     var display = ensureState(state).displayOptions;
     var store = item.type === "atom" ? display.atomOverrides : display.bondOverrides;
     var ov = store[item.key];
@@ -5020,20 +5108,63 @@
     var ortep = ensureState(state);
     var list = selectionList(state);
 
-    bar.hidden = !list.length;
+    /* the bar stays visible with a structure: actions, "Show hidden" */
+    bar.hidden = !ortep.fragment;
+
+    var hiddenButton = $("ortep-btn-show-hidden");
+    var nHidden = hiddenCount(state);
+
+    if (hiddenButton) {
+      hiddenButton.hidden = !nHidden;
+      hiddenButton.textContent = "Show hidden (" + nHidden + ")";
+    }
+
+    renderSelectionActions(state);
+
+    var styleGroup = $("ortep-selection-style");
+    var styleItems = list.filter(function (i) { return i.type === "atom" || i.type === "bond"; });
+
+    if (styleGroup) {
+      styleGroup.hidden = !styleItems.length;
+    }
 
     if (!list.length) {
+      $("ortep-selection-summary").textContent = "Nothing selected – click an atom, bond, contact or value";
       return;
     }
 
     var nAtoms = list.filter(function (i) { return i.type === "atom"; }).length;
-    var nBonds = list.length - nAtoms;
-    var summary = list.length === 1
-      ? (list[0].type === "atom" ? "Atom " : "Bond ") + selectionItemName(state, list[0])
-      : [nAtoms ? nAtoms + (nAtoms === 1 ? " atom" : " atoms") : "", nBonds ? nBonds + (nBonds === 1 ? " bond" : " bonds") : ""]
-          .filter(Boolean).join(", ") + " selected";
+    var nBonds = list.filter(function (i) { return i.type === "bond"; }).length;
+    var nOther = list.length - nAtoms - nBonds;
+    var summary;
+
+    if (list.length === 1 && list[0].type === "contact") {
+      var cItem = addedDistanceById(state, list[0].key);
+      summary = "Contact " + (cItem ? String(cItem.atomsText || "") + " " + String(cItem.value || "") + " Å" : "");
+    } else if (list.length === 1 && list[0].type === "measure") {
+      var mText = document.querySelector("#ortep-svg-output [data-measure-for=\"" + (window.CSS && CSS.escape ? CSS.escape(list[0].key) : list[0].key) + "\"]");
+      summary = "Value " + (mText ? mText.textContent : "");
+    } else if (list.length === 1) {
+      summary = (list[0].type === "atom" ? "Atom " : "Bond ") + selectionItemName(state, list[0]);
+    } else {
+      summary = [
+        nAtoms ? nAtoms + (nAtoms === 1 ? " atom" : " atoms") : "",
+        nBonds ? nBonds + (nBonds === 1 ? " bond" : " bonds") : "",
+        nOther ? nOther + " other" : ""
+      ].filter(Boolean).join(", ") + " selected";
+
+      if (nAtoms === list.length && nAtoms <= 4) {
+        summary += ": " + list.map(function (i) { return selectionItemName(state, i); }).join(" – ");
+      }
+    }
 
     $("ortep-selection-summary").textContent = summary;
+
+    if (!styleItems.length) {
+      return;
+    }
+
+    list = styleItems;
 
     var display = ortep.displayOptions;
     var ovOf = function (item) {
@@ -5327,6 +5458,33 @@
       var useShift = event.shiftKey;
       var useAlt = event.altKey && !useCommand && !useShift;
 
+      /* "Add to selection": a plain click adds / removes like Alt-click */
+      if (ortep.addToSelection && !useCommand && !useShift) {
+        useAlt = true;
+      }
+
+      /* values in the plot and contact lines */
+      var measureEl = event.target.closest("[data-measure-key]") || keyEl("data-measure-key", press.measureKey);
+      var contactEl = atomEl || measureEl ? null : (event.target.closest("[data-contact-key]") || keyEl("data-contact-key", press.contactKey));
+
+      if (measureEl || contactEl) {
+        var otherItem = measureEl
+          ? { type: "measure", key: measureEl.getAttribute("data-measure-key") }
+          : { type: "contact", key: contactEl.getAttribute("data-contact-key") };
+
+        if (useAlt) {
+          toggleSelection(state, otherItem);
+        } else {
+          setSelection(state, [otherItem]);
+        }
+
+        ortep.selectedItem = null;
+        applySelectionOverlay(state);
+        renderSelectionBar(state);
+        renderSelectedOverride(state);
+        return;
+      }
+
       /* Alt-click (Option-click): add to / remove from the selection */
       if (useAlt && (atomEl || bondEl)) {
         event.preventDefault();
@@ -5497,6 +5655,888 @@
   }
 
   /* -------------------------------------------------
+     Contacts, own bonds and measurements in the plot
+
+     Contacts and own bonds are the app's added distances
+     (state.addedDistances, Interatomic Distances tab, report):
+       item.ortep       "off" (default) | "contact" (dashed line) | "bond"
+                        (solid bond, part of the molecule)
+       item.ortepValue  value at the line
+     Atom B lies at item.operation relative to atom A in the asymmetric unit.
+
+     ORTEP-only (orientation-free, saved in project files):
+       ortep.measurements   [{ id, type: "bond" | "angle", keys }]
+       ortep.measureOffsets { key: { x, y } } texts moved by hand (Å)
+     ------------------------------------------------- */
+
+  var renderAllCallback = null;
+
+  function addedDistanceItems(state) {
+    if (!Array.isArray(state.addedDistances)) {
+      state.addedDistances = [];
+    }
+
+    return state.addedDistances;
+  }
+
+  /* atom labels of an added distance (older items only have the text) */
+  function addedDistanceAtoms(state, item) {
+    if (item.atomA && item.atomB) {
+      return { a: item.atomA, b: item.atomB };
+    }
+
+    var model = ensureState(state).model;
+    var parts = String(item.atomsText || "").split("...");
+
+    if (parts.length !== 2) {
+      return null;
+    }
+
+    var a = parts[0].trim();
+    var b = parts[1].trim();
+
+    if (model && model.atomByLabel) {
+      while (b && !model.atomByLabel[b]) {
+        b = b.slice(0, -1);
+      }
+    }
+
+    if (!a || !b) {
+      return null;
+    }
+
+    item.atomA = a;
+    item.atomB = b;
+    return { a: a, b: b };
+  }
+
+  function addedDistanceAffine(item) {
+    return CIFLord.OrtepSvg.affineFromOperation(item.operation || "x,y,z");
+  }
+
+  function ortepModeOf(item) {
+    return item && (item.ortep === "contact" || item.ortep === "bond") ? item.ortep : "off";
+  }
+
+  /* own bonds are model bonds: they join molecules and are drawn as bonds */
+  function syncCustomBonds(state) {
+    var ortep = ensureState(state);
+    var model = ortep.model;
+
+    if (!model) {
+      return "";
+    }
+
+    model.bonds = (model.bonds || []).filter(function (bond) {
+      return !bond.custom;
+    });
+
+    var sig = [];
+
+    addedDistanceItems(state).forEach(function (item) {
+      if (ortepModeOf(item) !== "bond") {
+        return;
+      }
+
+      var atomsAB = addedDistanceAtoms(state, item);
+
+      if (!atomsAB || !model.atomByLabel[atomsAB.a] || !model.atomByLabel[atomsAB.b]) {
+        return;
+      }
+
+      model.bonds.push({
+        id: "added-" + item.id,
+        atom1Label: atomsAB.a,
+        atom2Label: atomsAB.b,
+        sym1Code: "",
+        sym2Code: "",
+        sym2Affine: addedDistanceAffine(item),
+        value: item.value || "",
+        distance: Number(item.numericalValue),
+        custom: true
+      });
+
+      sig.push(atomsAB.a + ">" + atomsAB.b + "@" + (item.operation || ""));
+    });
+
+    return sig.sort().join(";");
+  }
+
+  function structureSignature(state) {
+    var bondsSig = addedDistanceItems(state).filter(function (item) {
+      return ortepModeOf(item) === "bond";
+    }).map(function (item) {
+      return item.id + "@" + item.operation;
+    }).sort().join(";");
+
+    return { bonds: bondsSig, all: bondsSig };
+  }
+
+  function contactsSignature(state) {
+    return JSON.stringify(contactsForPlot(state).map(function (c) {
+      return [c.id, c.atomA, c.atomB, c.line, c.valueText];
+    }));
+  }
+
+  /*
+    After a change of added distances: rebuild the molecule when own bonds
+    changed (the view is kept), otherwise
+    just redraw.
+  */
+  function refreshContacts(state) {
+    var ortep = ensureState(state);
+
+    if (!ortep.initialized || !ortep.model || !ortep.fragment) {
+      return;
+    }
+
+    var sig = structureSignature(state);
+    var csig = contactsSignature(state);
+
+    if (sig.all !== ortep.structureSig) {
+      if (sig.bonds !== ortep.customBondSig) {
+        var startLabel = currentStartLabel(state);
+
+        syncCustomBonds(state);
+        ortep.customBondSig = sig.bonds;
+        ortep.components = buildBondComponents(ortep.model);
+
+        /* keep the molecule: the component that contains the start atom */
+        var keep = ortep.components.filter(function (component) {
+          return component.atomLabels.indexOf(startLabel) >= 0;
+        })[0];
+
+        if (keep) {
+          ortep.options.componentId = keep.id;
+        }
+
+        fillComponentSelect(state);
+      }
+
+      ortep.structureSig = sig.all;
+      ortep.contactsSig = csig;
+      renderFragment(state, { keepView: true });
+      return;
+    }
+
+    if (csig !== ortep.contactsSig) {
+      ortep.contactsSig = csig;
+      renderSvgOnly(state);
+    }
+  }
+
+  function notifyAddedDistancesChanged(state) {
+    if (typeof renderAllCallback === "function") {
+      /* renderAll redraws the other tabs and calls renderShell -> refreshContacts */
+      renderAllCallback();
+    } else {
+      refreshContacts(state);
+    }
+  }
+
+  function formatValueUnit(value, unit) {
+    value = String(value || "").trim();
+    return value ? value + (unit === "°" ? "°" : " " + unit) : "";
+  }
+
+  function contactsForPlot(state) {
+    var list = [];
+
+    addedDistanceItems(state).forEach(function (item) {
+      var mode = ortepModeOf(item);
+
+      if (mode === "off") {
+        return;
+      }
+
+      var atomsAB = addedDistanceAtoms(state, item);
+
+      if (!atomsAB) {
+        return;
+      }
+
+      var line = mode === "contact";
+      var valueText = item.ortepValue ? formatValueUnit(item.value, "Å") : "";
+
+      if (!line && !valueText) {
+        return;
+      }
+
+      list.push({
+        id: item.id,
+        atomA: atomsAB.a,
+        atomB: atomsAB.b,
+        T: addedDistanceAffine(item),
+        line: line,
+        valueText: valueText
+      });
+    });
+
+    return list;
+  }
+
+  var cifAngleCache = { parsed: null, list: [] };
+
+  function cifAngles(state) {
+    if (cifAngleCache.parsed === state.parsedCif) {
+      return cifAngleCache.list;
+    }
+
+    var list = [];
+    var loop = state.parsedCif && CIFLord.Parser && CIFLord.Parser.findLoopContaining
+      ? CIFLord.Parser.findLoopContaining(state.parsedCif, "_geom_angle_atom_site_label_1")
+      : null;
+
+    if (loop) {
+      var idx = function (name) {
+        return loop.headers ? loop.headers.indexOf(name) : -1;
+      };
+      var i1 = idx("_geom_angle_atom_site_label_1");
+      var i2 = idx("_geom_angle_atom_site_label_2");
+      var i3 = idx("_geom_angle_atom_site_label_3");
+      var iv = idx("_geom_angle");
+
+      if (i1 >= 0 && i2 >= 0 && i3 >= 0 && iv >= 0) {
+        loop.rows.forEach(function (row) {
+          var v = String(row[iv] || "");
+          var num = parseFloat(v);
+
+          if (isFinite(num)) {
+            list.push({ a: row[i1], v: row[i2], c: row[i3], value: v, num: num });
+          }
+        });
+      }
+    }
+
+    cifAngleCache = { parsed: state.parsedCif, list: list };
+    return list;
+  }
+
+  function measuredAngle(A, V, C) {
+    var u = [A.cart[0] - V.cart[0], A.cart[1] - V.cart[1], A.cart[2] - V.cart[2]];
+    var w = [C.cart[0] - V.cart[0], C.cart[1] - V.cart[1], C.cart[2] - V.cart[2]];
+    var lu = Math.sqrt(u[0] * u[0] + u[1] * u[1] + u[2] * u[2]);
+    var lw = Math.sqrt(w[0] * w[0] + w[1] * w[1] + w[2] * w[2]);
+
+    if (!lu || !lw) {
+      return NaN;
+    }
+
+    var cos = (u[0] * w[0] + u[1] * w[1] + u[2] * w[2]) / (lu * lw);
+
+    return Math.acos(Math.max(-1, Math.min(1, cos))) * 180 / Math.PI;
+  }
+
+  /* text of a measurement: the CIF value with e.s.d. when it matches */
+  function measurementText(state, m) {
+    var fragment = ensureState(state).fragment;
+    var list = (m.keys || []).map(function (k) {
+      return findAtomByKey(fragment, k);
+    });
+
+    if (list.some(function (a) { return !a; })) {
+      return "";
+    }
+
+    if (m.type === "bond") {
+      var bond = findBondByKey(fragment, [m.keys[0], m.keys[1]].sort().join("::"));
+
+      if (bond && bond.cifValue) {
+        return formatValueUnit(bond.cifValue, "Å");
+      }
+
+      var d = Math.sqrt(
+        Math.pow(list[0].cart[0] - list[1].cart[0], 2) +
+        Math.pow(list[0].cart[1] - list[1].cart[1], 2) +
+        Math.pow(list[0].cart[2] - list[1].cart[2], 2)
+      );
+
+      return formatValueUnit(d.toFixed(3), "Å");
+    }
+
+    if (m.type === "angle") {
+      var value = measuredAngle(list[0], list[1], list[2]);
+
+      if (!isFinite(value)) {
+        return "";
+      }
+
+      var a = list[0].sourceLabel;
+      var v = list[1].sourceLabel;
+      var c = list[2].sourceLabel;
+      var match = cifAngles(state).filter(function (row) {
+        return row.v === v &&
+          ((row.a === a && row.c === c) || (row.a === c && row.c === a)) &&
+          Math.abs(row.num - value) < 0.05;
+      })[0];
+
+      return formatValueUnit(match ? match.value : value.toFixed(1), "°");
+    }
+
+    return "";
+  }
+
+  function measurementsForPlot(state) {
+    var ortep = ensureState(state);
+
+    return (ortep.measurements || []).map(function (m) {
+      return { id: m.id, type: m.type, keys: m.keys, text: measurementText(state, m) };
+    }).filter(function (m) {
+      return !!m.text;
+    });
+  }
+
+  function newId(prefix) {
+    return prefix + Date.now().toString(36) + Math.random().toString(16).slice(2, 7);
+  }
+
+  /*
+    Symmetry operation of atom instance b relative to atom instance a, as
+    (operation id of the CIF list, translation code) for the distance
+    calculation of the Interatomic Distances tab.
+  */
+  function relativeSymmetry(state, a, b) {
+    var S = CIFLord.OrtepSvg;
+    var Ta = a.transform || S.identityTransform();
+    var Tb = b.transform || S.identityTransform();
+
+    return symOpAndCodeForAffine(state, S.composeAffine(S.inverseAffine(Ta), Tb));
+  }
+
+  /* CIF code "n_klm" (or "." / "") -> affine, with the CIF operation list */
+  function affineFromCifCode(state, code) {
+    var S = CIFLord.OrtepSvg;
+
+    code = String(code || "").trim();
+
+    if (!code || code === "." || code === "1_555" || code === "555") {
+      return S.identityTransform();
+    }
+
+    var parts = code.split("_");
+    var op = (state.symmetryOps || []).filter(function (o) {
+      return String(o.id) === parts[0];
+    })[0];
+
+    if (!op) {
+      return null;
+    }
+
+    var T = S.affineFromOperation(op.operation);
+    var tr = parts[1] || "555";
+
+    T.t = [0, 1, 2].map(function (k) {
+      return T.t[k] + (parseInt(tr.charAt(k) || "5", 10) - 5);
+    });
+
+    return T;
+  }
+
+  function symOpAndCodeForAffine(state, Trel) {
+    var S = CIFLord.OrtepSvg;
+    var ops = state.symmetryOps || [];
+
+    for (var i = 0; i < ops.length; i++) {
+      var T = S.affineFromOperation(ops[i].operation);
+      var same = true;
+
+      for (var r = 0; r < 3 && same; r++) {
+        for (var c = 0; c < 3; c++) {
+          if (Math.abs(T.R[r][c] - Trel.R[r][c]) > 1e-6) {
+            same = false;
+            break;
+          }
+        }
+      }
+
+      if (!same) {
+        continue;
+      }
+
+      var shift = [0, 1, 2].map(function (k) {
+        return Trel.t[k] - T.t[k];
+      });
+
+      if (shift.every(function (v) { return Math.abs(v - Math.round(v)) < 1e-4; })) {
+        var code = shift.map(function (v) {
+          return String(5 + Math.round(v));
+        }).join("");
+
+        if (/^[0-9]{3}$/.test(code)) {
+          return { symOpId: String(ops[i].id), code: code };
+        }
+      }
+    }
+
+    return null;
+  }
+
+  function normalizedOperation(op) {
+    return String(op || "x,y,z").toLowerCase().replace(/\s+/g, "");
+  }
+
+  function findAddedDistance(state, atomA, atomB, operation) {
+    var S = CIFLord.OrtepSvg;
+    var T = S.affineFromOperation(operation || "x,y,z");
+    var Tinv = S.inverseAffine(T);
+    var sig = JSON.stringify(T.R) + JSON.stringify(T.t.map(function (v) { return Math.round(v * 1e4); }));
+    var sigInv = JSON.stringify(Tinv.R) + JSON.stringify(Tinv.t.map(function (v) { return Math.round(v * 1e4); }));
+
+    return addedDistanceItems(state).filter(function (item) {
+      var ab = addedDistanceAtoms(state, item);
+
+      if (!ab) {
+        return false;
+      }
+
+      var Ti = addedDistanceAffine(item);
+      var sigI = JSON.stringify(Ti.R) + JSON.stringify(Ti.t.map(function (v) { return Math.round(v * 1e4); }));
+
+      return (ab.a === atomA && ab.b === atomB && sigI === sig) ||
+        (ab.a === atomB && ab.b === atomA && sigI === sigInv);
+    })[0] || null;
+  }
+
+  /*
+    Adds (or updates) an added distance between two drawn atoms.
+    mode: "contact" | "bond"; withValue: value at the line.
+  */
+  function addDistanceBetween(state, a, b, mode, withValue) {
+    var rel = relativeSymmetry(state, a, b);
+
+    if (!rel || !CIFLord.Core || !CIFLord.Core.calculateInteratomicDistance) {
+      setText("ortep-settings-status", "The symmetry relation of the two atoms could not be found.", "hint error");
+      return null;
+    }
+
+    var res = CIFLord.Core.calculateInteratomicDistance(state, {
+      atomA: a.sourceLabel,
+      atomB: b.sourceLabel,
+      symOpId: rel.symOpId,
+      code: rel.code
+    });
+
+    return addDistanceFromResult(state, res, mode, withValue);
+  }
+
+  function addDistanceFromResult(state, res, mode, withValue) {
+    if (!res) {
+      return null;
+    }
+
+    var item = findAddedDistance(state, res.atomA, res.atomB, res.operation);
+
+    if (!item) {
+      item = CIFLord.UI && CIFLord.UI.makeAddedDistance
+        ? CIFLord.UI.makeAddedDistance(state, res)
+        : {
+            id: newId("d"),
+            source: "calculated",
+            kind: "distance",
+            atomsHtml: escapeHtml(res.atomA + "..." + res.atomB),
+            atomsText: res.atomA + "..." + res.atomB,
+            value: res.value,
+            numericalValue: res.distance,
+            esd: res.esd,
+            report: true,
+            average: true,
+            symRefs: [],
+            operation: res.operation
+          };
+
+      item.atomA = res.atomA;
+      item.atomB = res.atomB;
+      item.operation = item.operation || res.operation || "";
+      addedDistanceItems(state).push(item);
+    }
+
+    if (mode) {
+      item.ortep = mode;
+    }
+
+    if (withValue !== undefined) {
+      item.ortepValue = !!withValue;
+    }
+
+    return item;
+  }
+
+  function addedDistanceById(state, id) {
+    return addedDistanceItems(state).filter(function (item) {
+      return item.id === id;
+    })[0] || null;
+  }
+
+  function removeAddedDistance(state, id) {
+    state.addedDistances = addedDistanceItems(state).filter(function (item) {
+      return item.id !== id;
+    });
+  }
+
+  /* -------- actions of the selection bar -------- */
+
+  function hydrogenNeighbors(fragment, atom) {
+    var byKey = {};
+
+    (fragment.atoms || []).forEach(function (a) {
+      byKey[a.key] = a;
+    });
+
+    var out = {};
+
+    (fragment.bonds || []).forEach(function (bond) {
+      var other = bond.atom1Key === atom.key ? bond.atom2Key : (bond.atom2Key === atom.key ? bond.atom1Key : "");
+
+      if (other && byKey[other] && byKey[other].element === "H") {
+        out[other] = byKey[other];
+      }
+    });
+
+    (fragment.atoms || []).forEach(function (a) {
+      if (a.element === "H" && a.attachedToAtomKey === atom.key) {
+        out[a.key] = a;
+      }
+    });
+
+    return Object.keys(out).map(function (k) {
+      return out[k];
+    });
+  }
+
+  function hiddenCount(state) {
+    var display = ensureState(state).displayOptions;
+    var count = 0;
+
+    [display.atomOverrides, display.bondOverrides].forEach(function (store) {
+      Object.keys(store || {}).forEach(function (k) {
+        if (store[k] && store[k].show === false) {
+          count++;
+        }
+      });
+    });
+
+    return count;
+  }
+
+  function contactIdOfMeasureKey(key) {
+    return String(key || "").indexOf("c|") === 0 ? String(key).split("|")[1] : "";
+  }
+
+  function measurementIdOfMeasureKey(key) {
+    return String(key || "").indexOf("m|") === 0 ? String(key).slice(2) : "";
+  }
+
+  function selectionActions(state) {
+    var ortep = ensureState(state);
+    var fragment = ortep.fragment;
+    var list = selectionList(state);
+    var atomsSel = list.filter(function (i) { return i.type === "atom"; });
+    var bondsSel = list.filter(function (i) { return i.type === "bond"; });
+    var contactsSel = list.filter(function (i) { return i.type === "contact"; });
+    var measuresSel = list.filter(function (i) { return i.type === "measure"; });
+    var actions = [];
+    var add = function (id, text, title) {
+      actions.push({ id: id, text: text, title: title || "" });
+    };
+
+    if (!fragment) {
+      return actions;
+    }
+
+    if (list.length === 1 && atomsSel.length === 1) {
+      var atom = findAtomByKey(fragment, atomsSel[0].key);
+
+      if (atom) {
+        add("label", atomEffectivelyLabelled(state, atom) ? "Label off" : "Label on");
+
+        var hs = hydrogenNeighbors(fragment, atom);
+
+        if (hs.length) {
+          var anyHidden = hs.some(function (h) { return !atomIsVisibleInOrtep(state, h); });
+          add(anyHidden ? "show-h" : "hide-h", anyHidden ? "Show H" : "Hide H", "H atoms bonded to this atom");
+        }
+
+        add("hide", "Hide", "Hide the atom (Ctrl/Cmd-click)");
+      }
+    }
+
+    if (atomsSel.length > 1 && atomsSel.length === list.length) {
+      if (atomsSel.length === 2) {
+        add("distance", "Distance", "Dashed line with the distance (added distance, also in the report)");
+        add("contact", "Contact", "Dashed line (added distance, also in the report)");
+        add("bond", "Bond", "Solid bond, joins the molecules (added distance, also in the report)");
+      }
+
+      if (atomsSel.length === 3) {
+        add("angle", "Angle", "Angle at the middle atom (click order), shown in the plot");
+      }
+
+      add("labels-on", "Labels on");
+      add("labels-off", "Labels off");
+      add("hide", "Hide");
+    }
+
+    if (bondsSel.length === 1 && list.length === 1) {
+      var bond = findBondByKey(fragment, bondsSel[0].key);
+      var own = bond && String(bond.sourceBondId || "").indexOf("added-") === 0
+        ? addedDistanceById(state, String(bond.sourceBondId).slice(6))
+        : null;
+
+      if (own) {
+        add("own-value", own.ortepValue ? "Value off" : "Value on", "Distance at the bond");
+        add("own-contact", "As contact", "Draw as dashed contact instead");
+        add("own-off", "Hide in plot", "Not drawn; the distance stays in the list and the report");
+        add("own-delete", "Delete", "Remove the added distance");
+      } else if (bond) {
+        var keys = [bond.atom1Key, bond.atom2Key].sort();
+        var shown = (ortep.measurements || []).some(function (m) {
+          return m.type === "bond" && m.keys.slice().sort().join("::") === keys.join("::");
+        });
+
+        add(shown ? "bond-value-off" : "bond-value", shown ? "Distance off" : "Distance", "Bond length (CIF value) at the bond");
+        add("hide", "Hide", "Hide the bond (Ctrl/Cmd-click)");
+      }
+    } else if (bondsSel.length > 1 && bondsSel.length === list.length) {
+      add("hide", "Hide");
+    }
+
+    if (contactsSel.length === 1 && list.length === 1) {
+      var item = addedDistanceById(state, contactsSel[0].key);
+
+      if (item) {
+        add("contact-value", item.ortepValue ? "Value off" : "Value on", "Distance at the line");
+        add("contact-bond", "As bond", "Draw as solid bond (joins the molecules)");
+        add("contact-off", "Hide in plot", "Not drawn; the distance stays in the list and the report");
+        add("contact-delete", "Delete", "Remove the added distance");
+      }
+    }
+
+    if (measuresSel.length === 1 && list.length === 1) {
+      add("measure-delete", "Remove", "Remove this value from the plot");
+    }
+
+    return actions;
+  }
+
+  function runSelectionAction(state, action) {
+    var ortep = ensureState(state);
+    var fragment = ortep.fragment;
+    var list = selectionList(state).slice();
+    var atomsSel = list.filter(function (i) { return i.type === "atom"; }).map(function (i) {
+      return findAtomByKey(fragment, i.key);
+    }).filter(Boolean);
+    var overrides = ortep.displayOptions.atomOverrides;
+    var redraw = true;
+
+    function atomOv(key) {
+      overrides[key] = overrides[key] || {};
+      return overrides[key];
+    }
+
+    switch (action) {
+      case "label":
+        atomsSel.forEach(function (atom) {
+          atomOv(atom.key).label = atomEffectivelyLabelled(state, atom) ? false : true;
+        });
+        break;
+
+      case "labels-on":
+      case "labels-off":
+        atomsSel.forEach(function (atom) {
+          atomOv(atom.key).label = action === "labels-on";
+        });
+        break;
+
+      case "show-h":
+      case "hide-h":
+        atomsSel.forEach(function (atom) {
+          hydrogenNeighbors(fragment, atom).forEach(function (h) {
+            atomOv(h.key).show = action === "show-h";
+          });
+        });
+        break;
+
+      case "hide":
+        list.forEach(function (item) {
+          if (item.type === "atom") {
+            atomOv(item.key).show = false;
+          } else if (item.type === "bond") {
+            ortep.displayOptions.bondOverrides[item.key] = ortep.displayOptions.bondOverrides[item.key] || {};
+            ortep.displayOptions.bondOverrides[item.key].show = false;
+          }
+        });
+        setSelection(state, []);
+        break;
+
+      case "distance":
+      case "contact":
+      case "bond":
+        if (atomsSel.length === 2 && addDistanceBetween(state, atomsSel[0], atomsSel[1], action === "bond" ? "bond" : "contact", action === "distance")) {
+          setSelection(state, []);
+          notifyAddedDistancesChanged(state);
+        }
+        redraw = false;
+        break;
+
+      case "angle":
+        if (atomsSel.length === 3) {
+          ortep.measurements = ortep.measurements || [];
+          ortep.measurements.push({ id: newId("m"), type: "angle", keys: atomsSel.map(function (a) { return a.key; }) });
+          setSelection(state, []);
+        }
+        break;
+
+      case "bond-value":
+      case "bond-value-off":
+        var bond = findBondByKey(fragment, list[0].key);
+
+        if (bond) {
+          var keys = [bond.atom1Key, bond.atom2Key].sort().join("::");
+
+          ortep.measurements = (ortep.measurements || []).filter(function (m) {
+            return !(m.type === "bond" && m.keys.slice().sort().join("::") === keys);
+          });
+
+          if (action === "bond-value") {
+            ortep.measurements.push({ id: newId("m"), type: "bond", keys: [bond.atom1Key, bond.atom2Key] });
+          }
+        }
+        break;
+
+      case "own-value":
+      case "own-contact":
+      case "own-off":
+      case "own-delete":
+      case "contact-value":
+      case "contact-bond":
+      case "contact-off":
+      case "contact-delete":
+        var id = list[0].type === "contact"
+          ? list[0].key
+          : String((findBondByKey(fragment, list[0].key) || {}).sourceBondId || "").slice(6);
+        var item = addedDistanceById(state, id);
+
+        if (item) {
+          if (/value$/.test(action)) {
+            item.ortepValue = !item.ortepValue;
+          } else if (action === "own-contact") {
+            item.ortep = "contact";
+          } else if (action === "contact-bond") {
+            item.ortep = "bond";
+          } else if (/off$/.test(action)) {
+            item.ortep = "off";
+          } else if (/delete$/.test(action)) {
+            removeAddedDistance(state, id);
+          }
+
+          if (!/value$/.test(action)) {
+            setSelection(state, []);
+          }
+
+          notifyAddedDistancesChanged(state);
+        }
+        redraw = false;
+        break;
+
+      case "measure-delete":
+        var key = list[0].key;
+        var contactId = contactIdOfMeasureKey(key);
+
+        if (contactId) {
+          var c = addedDistanceById(state, contactId);
+
+          if (c) {
+            c.ortepValue = false;
+            notifyAddedDistancesChanged(state);
+          }
+          redraw = false;
+        } else {
+          var mid = measurementIdOfMeasureKey(key);
+
+          ortep.measurements = (ortep.measurements || []).filter(function (m) {
+            return m.id !== mid;
+          });
+        }
+
+        if (ortep.measureOffsets) {
+          delete ortep.measureOffsets[key];
+        }
+
+        setSelection(state, []);
+        break;
+    }
+
+    if (redraw) {
+      refreshAfterSelectionEdit(state);
+    }
+
+    applySelectionOverlay(state);
+    renderSelectionBar(state);
+  }
+
+  function renderSelectionActions(state) {
+    var box = $("ortep-selection-actions");
+
+    if (!box) {
+      return;
+    }
+
+    var actions = selectionActions(state);
+
+    box.innerHTML = actions.map(function (a) {
+      return "<button type=\"button\" data-selection-action=\"" + escapeHtml(a.id) + "\"" +
+        (a.title ? " title=\"" + escapeHtml(a.title) + "\"" : "") + ">" + escapeHtml(a.text) + "</button>";
+    }).join("");
+    box.hidden = !actions.length;
+  }
+
+  function bindAddToSelection(state) {
+    var box = $("ortep-opt-add-to-selection");
+
+    if (box) {
+      box.addEventListener("change", function () {
+        ensureState(state).addToSelection = box.checked;
+      });
+    }
+  }
+
+  function bindSelectionActions(state) {
+    var box = $("ortep-selection-actions");
+    var showHidden = $("ortep-btn-show-hidden");
+
+    if (box) {
+      box.addEventListener("click", function (event) {
+        var button = event.target.closest("[data-selection-action]");
+
+        if (button) {
+          runSelectionAction(state, button.getAttribute("data-selection-action"));
+        }
+      });
+    }
+
+    if (showHidden) {
+      showHidden.addEventListener("click", function () {
+        var display = ensureState(state).displayOptions;
+
+        [display.atomOverrides, display.bondOverrides].forEach(function (store) {
+          Object.keys(store || {}).forEach(function (k) {
+            if (store[k] && store[k].show === false) {
+              delete store[k].show;
+
+              if (!Object.keys(store[k]).length) {
+                delete store[k];
+              }
+            }
+          });
+        });
+
+        refreshAfterSelectionEdit(state);
+        renderSelectionBar(state);
+      });
+    }
+  }
+
+  /* -------------------------------------------------
      Undo / redo / reset of the plot
 
      A snapshot holds everything the plot shows: style settings (without
@@ -5550,6 +6590,10 @@
       bondOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.bondOverrides || {})),
       hydrogenBonds: JSON.parse(JSON.stringify(ortep.addedHydrogenBonds || [])),
       diamondSelected: ortep.diamond ? ortep.diamond.selected : null,
+      measurements: JSON.parse(JSON.stringify(ortep.measurements || [])),
+      measureOffsets: JSON.parse(JSON.stringify(ortep.measureOffsets || {})),
+      /* contacts and own bonds are added distances (shared with the Distances tab) */
+      addedDistances: JSON.parse(JSON.stringify(state.addedDistances || [])),
       view: view && view.view
         ? {
             view: { x: view.view.x.slice(), y: view.view.y.slice(), z: view.view.z.slice() },
@@ -5636,6 +6680,26 @@
       applySettingsToOptions(ortep.options, snap.settings);
       fragmentChanged = fragmentChanged || previousAddH !== ortep.options.addMissingHydrogenAtoms;
 
+      ortep.measurements = JSON.parse(JSON.stringify(snap.measurements || []));
+      ortep.measureOffsets = JSON.parse(JSON.stringify(snap.measureOffsets || {}));
+
+      if (Array.isArray(snap.addedDistances)) {
+        state.addedDistances = JSON.parse(JSON.stringify(snap.addedDistances));
+      }
+
+      var newSig = structureSignature(state);
+
+      if (newSig.bonds !== ortep.customBondSig) {
+        syncCustomBonds(state);
+        ortep.customBondSig = newSig.bonds;
+        ortep.components = buildBondComponents(ortep.model);
+        fragmentChanged = true;
+      }
+
+      if (newSig.all !== ortep.structureSig) {
+        fragmentChanged = true;
+      }
+
       ortep.options.maxAtoms = exp.maxAtoms;
       ortep.options.maxRadius = exp.maxRadius;
       ortep.options.maxDepth = exp.maxDepth;
@@ -5686,6 +6750,21 @@
     }
   }
 
+  /* added distances are shared with the Interatomic Distances tab and the report */
+  function refreshOtherTabs(state) {
+    if (typeof renderAllCallback === "function") {
+      var ortep = ensureState(state);
+
+      ortep.historyRestoring = true;
+
+      try {
+        renderAllCallback();
+      } finally {
+        ortep.historyRestoring = false;
+      }
+    }
+  }
+
   function undoPlot(state) {
     var history = historyOf(state);
 
@@ -5698,6 +6777,7 @@
     history.redo.push(history.current);
     history.current = history.undo.pop();
     restoreSnapshot(state, history.current.snap);
+    refreshOtherTabs(state);
     history.current = { snap: historySnapshot(state), key: JSON.stringify(historySnapshot(state)) };
     updateHistoryButtons(state);
   }
@@ -5714,6 +6794,7 @@
     history.undo.push(history.current);
     history.current = history.redo.pop();
     restoreSnapshot(state, history.current.snap);
+    refreshOtherTabs(state);
     history.current = { snap: historySnapshot(state), key: JSON.stringify(historySnapshot(state)) };
     updateHistoryButtons(state);
   }
@@ -5781,6 +6862,8 @@
           cleanupAtomOverride(state, k);
         }
       });
+
+      ortep.measureOffsets = {};
 
       if (ortep.fragment) {
         ortep.viewState = CIFLord.OrtepSvg.makeViewState(ortep.fragment, {
@@ -5902,10 +6985,15 @@
   function startLabelDrag(state, hit, event) {
     var ortep = ensureState(state);
     var svg = hit.ownerSVGElement;
-    var key = hit.getAttribute("data-label-key");
-    var text = svg ? svg.querySelector("text[data-label-for=\"" + (window.CSS && CSS.escape ? CSS.escape(key) : key) + "\"]") : null;
+    var isMeasure = hit.hasAttribute("data-measure-key");
+    var key = hit.getAttribute(isMeasure ? "data-measure-key" : "data-label-key");
+    var esc = window.CSS && CSS.escape ? CSS.escape(key) : key;
+    var text = svg ? svg.querySelector(isMeasure ? "text[data-measure-for=\"" + esc + "\"]" : "text[data-label-for=\"" + esc + "\"]") : null;
 
     ortep.labelDrag = {
+      measure: isMeasure,
+      textTransform: text ? (text.getAttribute("transform") || "") : "",
+      hitTransform: hit.getAttribute("transform") || "",
       key: key,
       svg: svg,
       hit: hit,
@@ -5946,11 +7034,12 @@
 
     var t = "translate(" + drag.dx.toFixed(2) + " " + drag.dy.toFixed(2) + ")";
 
+    /* keep a rotation of value texts (translate first, in screen space) */
     if (drag.text) {
-      drag.text.setAttribute("transform", t);
+      drag.text.setAttribute("transform", (t + " " + drag.textTransform).trim());
     }
 
-    drag.hit.setAttribute("transform", t);
+    drag.hit.setAttribute("transform", (t + " " + drag.hitTransform).trim());
   }
 
   function endLabelDrag(state, event) {
@@ -5960,8 +7049,10 @@
     ortep.labelDrag = null;
 
     if (!drag.moved) {
-      /* a plain click on a label selects its atom (see bindSvgSelection) */
-      ortep.pressItem = { atomKey: drag.key, bondKey: "", hbondKey: "" };
+      /* a plain click on a label selects its atom, on a value the value (see bindSvgSelection) */
+      ortep.pressItem = drag.measure
+        ? { atomKey: "", bondKey: "", hbondKey: "", contactKey: "", measureKey: drag.key }
+        : { atomKey: drag.key, bondKey: "", hbondKey: "", contactKey: "", measureKey: "" };
       ortep.dragMoved = false;
       return;
     }
@@ -5974,6 +7065,22 @@
     var ax = drag.anchorX + drag.dx;
     var ay = drag.anchorY + drag.dy;
     var overrides = ortep.displayOptions.atomOverrides;
+
+    if (drag.measure) {
+      ortep.measureOffsets = ortep.measureOffsets || {};
+      ortep.measureOffsets[drag.key] = {
+        x: Math.round((ax - drag.atomX) / drag.scale * 1000) / 1000,
+        y: Math.round((drag.atomY - ay) / drag.scale * 1000) / 1000
+      };
+      ortep.dragMoved = true;
+
+      setTimeout(function () {
+        ortep.dragMoved = false;
+      }, 0);
+
+      renderSvgOnly(state);
+      return;
+    }
 
     overrides[drag.key] = Object.assign({}, overrides[drag.key] || {}, {
       labelOffset: {
@@ -6035,7 +7142,7 @@
 
       /* drag a label (no modifier keys): move it by hand */
       var labelHit = event.target && event.target.closest
-        ? event.target.closest("[data-label-key]")
+        ? event.target.closest("[data-label-key], [data-measure-key]")
         : null;
 
       if (labelHit && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.button === 0) {
@@ -6060,10 +7167,14 @@
       var bondHit = t && t.closest("[data-bond-key]");
       var hbondHit = t && t.closest("[data-hbond-key]");
 
+      var contactHit = t && t.closest("[data-contact-key]");
+
       ortep.pressItem = {
         atomKey: atomHit ? atomHit.getAttribute("data-atom-key") : "",
         bondKey: bondHit ? bondHit.getAttribute("data-bond-key") : "",
-        hbondKey: hbondHit ? hbondHit.getAttribute("data-hbond-key") : ""
+        hbondKey: hbondHit ? hbondHit.getAttribute("data-hbond-key") : "",
+        contactKey: contactHit ? contactHit.getAttribute("data-contact-key") : "",
+        measureKey: ""
       };
 
       event.preventDefault();
@@ -6151,6 +7262,20 @@
         return;
       }
 
+      /* double-click on a value: back to its automatic place */
+      var measureHit = event.target && event.target.closest
+        ? event.target.closest("[data-measure-key]")
+        : null;
+
+      if (measureHit) {
+        if (ortep.measureOffsets && ortep.measureOffsets[measureHit.getAttribute("data-measure-key")]) {
+          delete ortep.measureOffsets[measureHit.getAttribute("data-measure-key")];
+          renderSvgOnly(state);
+        }
+
+        return;
+      }
+
       /* double-click on a label: back to automatic placement */
       var labelHit = event.target && event.target.closest
         ? event.target.closest("[data-label-key]")
@@ -6206,6 +7331,8 @@
       bondOverrides: JSON.parse(JSON.stringify(ortep.displayOptions.bondOverrides || {})),
       addedHydrogenBondsByComponent: JSON.parse(JSON.stringify(ortep.addedHydrogenBondsByComponent || {})),
       diamond: ortep.diamond ? JSON.parse(JSON.stringify(ortep.diamond)) : null,
+      measurements: JSON.parse(JSON.stringify(ortep.measurements || [])),
+      measureOffsets: JSON.parse(JSON.stringify(ortep.measureOffsets || {})),
       initialized: !!ortep.initialized
     };
   }
@@ -6257,6 +7384,25 @@
       ortep.diamond = sanitizeDiamondInfo(saved.diamond);
     }
 
+    if (Array.isArray(saved.measurements)) {
+      ortep.measurements = saved.measurements.filter(function (m) {
+        return isPlainObject(m) && (m.type === "bond" || m.type === "angle") && Array.isArray(m.keys);
+      }).map(function (m) {
+        return { id: String(m.id || newId("m")), type: m.type, keys: m.keys.map(String) };
+      });
+    }
+
+    if (isPlainObject(saved.measureOffsets)) {
+      ortep.measureOffsets = {};
+      Object.keys(saved.measureOffsets).forEach(function (k) {
+        var o = saved.measureOffsets[k];
+
+        if (isPlainObject(o) && isFinite(Number(o.x)) && isFinite(Number(o.y))) {
+          ortep.measureOffsets[k] = { x: Number(o.x), y: Number(o.y) };
+        }
+      });
+    }
+
     ortep.pendingProject = saved;
     writeStateToControls(state);
     updateProfileIndicator(state);
@@ -6295,9 +7441,81 @@
     return { key: key, profile: profile, settings: settings };
   }
 
+  /*
+    Dashed lines of a Diamond picture (e.g. M...H, K...O) become added
+    distances drawn as contacts (also in the Interatomic Distances tab and
+    the report). Lines that are CIF bonds or already added are skipped.
+  */
+  function importDiamondContacts(state, picture, dashedBonds) {
+    var lines = picture && Array.isArray(picture.dashedLines) ? picture.dashedLines : [];
+    var S = CIFLord.OrtepSvg;
+    var added = 0;
+
+    dashedBonds = dashedBonds || [];
+
+    if (!lines.length || !CIFLord.Core || !CIFLord.Core.calculateInteratomicDistance || !S) {
+      return 0;
+    }
+
+    lines.forEach(function (line) {
+      var TA = affineFromCifCode(state, line.codeA);
+      var TB = affineFromCifCode(state, line.codeB);
+
+      if (!TA || !TB) {
+        return;
+      }
+
+      var rel = symOpAndCodeForAffine(state, S.composeAffine(S.inverseAffine(TA), TB));
+
+      if (!rel) {
+        return;
+      }
+
+      var res = CIFLord.Core.calculateInteratomicDistance(state, {
+        atomA: line.atomA,
+        atomB: line.atomB,
+        symOpId: rel.symOpId,
+        code: rel.code
+      });
+
+      if (!res) {
+        return;
+      }
+
+      /* a CIF bond with the same atoms and length: nothing to add */
+      var isBond = (state.bonds || []).some(function (bond) {
+        var text = String(bond.atomsText || "");
+        var hasBoth = text.indexOf(line.atomA) >= 0 && text.indexOf(line.atomB) >= 0;
+
+        return hasBoth && Math.abs(Number(bond.numericalValue) - res.distance) < 0.002;
+      });
+
+      /* a CIF bond drawn dashed in Diamond: dashed here too (bond style) */
+      if (isBond) {
+        dashedBonds.push({ atomA: line.atomA, atomB: line.atomB, distance: res.distance });
+        return;
+      }
+
+      var item = findAddedDistance(state, res.atomA, res.atomB, res.operation);
+
+      if (item && ortepModeOf(item) !== "off") {
+        return;
+      }
+
+      addDistanceFromResult(state, res, "contact", false);
+      added++;
+    });
+
+    return added;
+  }
+
   function applyDiamondPicture(state, picture, pictures, initialize) {
     var ortep = ensureState(state);
     var chosen = diamondPictureSettings(picture);
+
+    var dashedBonds = [];
+
+    importDiamondContacts(state, picture, dashedBonds);
 
     if (Array.isArray(pictures)) {
       ortep.diamond = {
@@ -6312,6 +7530,7 @@
       componentAtomLabel: picture && picture.atomLabel ? picture.atomLabel : "",
       hiddenLabels: picture && Array.isArray(picture.hiddenLabels) ? picture.hiddenLabels.slice() : [],
       view: picture && picture.view ? { view: picture.view } : null,
+      dashedBonds: dashedBonds,
       initialized: !!initialize
     });
 
@@ -6383,6 +7602,11 @@
 
     var name = applyDiamondPicture(state, picture, null, wasInitialized && state.hasLoadedCif);
 
+    /* contacts of the picture are added distances: update the other tabs */
+    if (typeof renderAllCallback === "function") {
+      renderAllCallback();
+    }
+
     setText("ortep-settings-status", "Diamond " + (picture.name || "picture") + ": profile \u201c" + name + "\u201d applied.", "hint");
   }
 
@@ -6417,7 +7641,10 @@
         atomCount: Math.max(0, Number(p.atomCount) || 0),
         view: isPlainObject(p.view) ? p.view : null,
         atomLabel: String(p.atomLabel || ""),
-        hiddenLabels: Array.isArray(p.hiddenLabels) ? p.hiddenLabels.map(String) : []
+        hiddenLabels: Array.isArray(p.hiddenLabels) ? p.hiddenLabels.map(String) : [],
+        dashedLines: Array.isArray(p.dashedLines) ? p.dashedLines.filter(isPlainObject).map(function (l) {
+          return { atomA: String(l.atomA || ""), codeA: String(l.codeA || "."), atomB: String(l.atomB || ""), codeB: String(l.codeB || ".") };
+        }) : []
       };
     });
 
@@ -6467,6 +7694,41 @@
 
     if (!saved) {
       return;
+    }
+
+    /* Diamond: CIF bonds drawn dashed in the Diamond picture (e.g. K-O) */
+    if (Array.isArray(saved.dashedBonds) && saved.dashedBonds.length && ortep.fragment) {
+      var byKeyD = {};
+
+      (ortep.fragment.atoms || []).forEach(function (atom) {
+        byKeyD[atom.key] = atom;
+      });
+
+      (ortep.fragment.bonds || []).forEach(function (bond) {
+        var a = byKeyD[bond.atom1Key];
+        var b = byKeyD[bond.atom2Key];
+
+        if (!a || !b) {
+          return;
+        }
+
+        var d = Math.sqrt(
+          Math.pow(a.cart[0] - b.cart[0], 2) + Math.pow(a.cart[1] - b.cart[1], 2) + Math.pow(a.cart[2] - b.cart[2], 2)
+        );
+        var match = saved.dashedBonds.some(function (db) {
+          return ((db.atomA === a.sourceLabel && db.atomB === b.sourceLabel) ||
+            (db.atomA === b.sourceLabel && db.atomB === a.sourceLabel)) &&
+            Math.abs(Number(db.distance) - d) < 0.005;
+        });
+
+        if (match) {
+          var k = bondKey(bond);
+
+          ortep.displayOptions.bondOverrides[k] = Object.assign({}, ortep.displayOptions.bondOverrides[k] || {}, { style: "dashed" });
+        }
+      });
+
+      renderSvgOnly(state);
     }
 
     /* Diamond: atoms the Diamond picture leaves out (minor disorder part) */
@@ -6529,7 +7791,8 @@
     importProject: importProject,
     applyDiamondPicture: applyDiamondPicture,
 
-    init: function (state) {
+    init: function (state, renderAll) {
+      renderAllCallback = typeof renderAll === "function" ? renderAll : null;
       applySettingsToOptions(ensureState(state).options, loadStoredSettings());
 
       bindControls(state);
@@ -6543,6 +7806,8 @@
       bindDiamondPictureSelect(state);
       bindLabelReset(state);
       bindHistoryControls(state);
+      bindSelectionActions(state);
+      bindAddToSelection(state);
 
       buildSegmentedControls();
       bindRememberedSections();

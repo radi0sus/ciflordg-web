@@ -590,11 +590,23 @@
     }
   
     var rows = items.map(function (item) {
+      var mode = item.ortep === "contact" || item.ortep === "bond" ? item.ortep : "off";
+      var opt = function (value, text) {
+        return "<option value=\"" + value + "\"" + (mode === value ? " selected" : "") + ">" + text + "</option>";
+      };
+
       return (
         "<tr>" +
           "<td>" + item.atomsHtml + "</td>" +
           "<td class=\"number\">" + item.value + "</td>" +
           "<td>" + (item.operation ? formatSymmetryOperationHtml(item.operation) : "") + "</td>" +
+          "<td class=\"added-ortep-cell\">" +
+            "<select data-action=\"ortep-mode\" data-id=\"" + item.id + "\" title=\"Draw in the ORTEP plot: not at all, as dashed contact, or as solid bond (joins the molecules)\">" +
+              opt("off", "—") + opt("contact", "contact") + opt("bond", "bond") +
+            "</select>" +
+            "<label title=\"Distance value at the line in the ORTEP plot\"><input type=\"checkbox\" data-action=\"ortep-value\" data-id=\"" + item.id + "\"" +
+              (item.ortepValue ? " checked" : "") + (mode === "off" ? " disabled" : "") + "> value</label>" +
+          "</td>" +
           "<td><button type=\"button\" data-action=\"remove-added\" data-id=\"" + item.id + "\">Remove</button></td>" +
         "</tr>"
       );
@@ -606,6 +618,7 @@
           "<th>Atoms</th>" +
           "<th>Distance / Å</th>" +
           "<th>Symmetry operation</th>" +
+          "<th>ORTEP</th>" +
           "<th>Remove</th>" +
         "</tr></thead>" +
         "<tbody>" + rows + "</tbody>" +
@@ -1042,7 +1055,12 @@
       report: true,
       average: true,
       symRefs: symbol ? [symbol] : [],
-      operation: hasNonIdentityOperation ? operation : ""
+      operation: hasNonIdentityOperation ? operation : "",
+      /* for the ORTEP plot: atoms and symmetry; ortep "off" | "contact" | "bond" */
+      atomA: result.atomA,
+      atomB: result.atomB,
+      ortep: "off",
+      ortepValue: false
     };
   }
 
@@ -1062,6 +1080,32 @@
   }
 
   function bindDynamicTableEvents(state, renderAll) {
+    /* added distances: how they are drawn in the ORTEP plot */
+    document.body.addEventListener("change", function (event) {
+      var el = event.target;
+      var action = el && el.getAttribute ? el.getAttribute("data-action") : "";
+
+      if (action !== "ortep-mode" && action !== "ortep-value") {
+        return;
+      }
+
+      var item = (state.addedDistances || []).find(function (x) {
+        return x.id === el.getAttribute("data-id");
+      });
+
+      if (!item) {
+        return;
+      }
+
+      if (action === "ortep-mode") {
+        item.ortep = el.value === "contact" || el.value === "bond" ? el.value : "off";
+      } else {
+        item.ortepValue = !!el.checked;
+      }
+
+      renderAll();
+    });
+
     document.body.addEventListener("change", function (event) {
       var el = event.target;
 
@@ -2048,6 +2092,7 @@
 
   CIFLord.UI = {
     renderPreview: renderPreview,
+    makeAddedDistance: makeAddedDistanceFromResult,
 
     init: function (state) {
       state.selectionFilter = { element: "all", atom: "all" };
@@ -2182,7 +2227,7 @@
       }
 
       if (CIFLord.OrtepUI) {
-        CIFLord.OrtepUI.init(state);
+        CIFLord.OrtepUI.init(state, renderAll);
       }
 
       if (CIFLord.PowderUI) {

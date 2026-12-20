@@ -1394,6 +1394,27 @@
     });
   }
 
+  function bondEndpointAffine(model, bond, which) {
+    var affine = which === 1 ? bond.sym1Affine : bond.sym2Affine;
+
+    if (affine && affine.R && affine.t) {
+      return affine;
+    }
+
+    return affineFromSymCode(model, which === 1 ? bond.sym1Code : bond.sym2Code);
+  }
+
+  /* "x, y, z"-style operation (with translation) -> affine transformation */
+  function affineFromOperation(operation) {
+    var parsed = parseSymOperation(operation);
+
+    return {
+      R: symParsedToMatrix(parsed),
+      t: [parsed[0].c, parsed[1].c, parsed[2].c],
+      code: ""
+    };
+  }
+
   function makeBondedComponentForAtom(model, startLabel, options) {
     options = options || {};
 
@@ -1403,8 +1424,10 @@
     var maxDepth = options.maxDepth || 12;
     var maxRadius = options.maxRadius || 20;
 
-    var startTransform = identityTransform();
-    var start = makeAtomInstanceFromTransform(model, startLabel, startTransform, "");
+    var startTransform = options.startTransform && options.startTransform.R
+      ? options.startTransform
+      : identityTransform();
+    var start = makeAtomInstanceFromTransform(model, startLabel, startTransform, startTransform.code || "");
 
     if (!start) {
       throw new Error("Start atom not found: " + startLabel);
@@ -1633,8 +1656,13 @@
           return;
         }
 
-        var Scur = affineFromSymCode(model, currentEndpointSym);
-        var Sother = affineFromSymCode(model, otherEndpointSym);
+        /*
+          Bonds added by the user (added distances drawn as bonds) carry
+          the affine transformation of their second atom directly.
+        */
+        var curIsFirst = bond.atom1Label === current.sourceLabel;
+        var Scur = bondEndpointAffine(model, bond, curIsFirst ? 1 : 2);
+        var Sother = bondEndpointAffine(model, bond, curIsFirst ? 2 : 1);
 
         /*
           The CIF bond is Scur(currentLabel) — Sother(otherLabel)
@@ -4673,6 +4701,10 @@
         }
       });
 
+      contactLines.forEach(function (cl) {
+        addLine(cl.a.key, cl.b.key, screenPoint(cl.a.cart), screenPoint(cl.b.cart));
+      });
+
       /* directions of the lines leaving each atom */
       var neighborAngles = {};
 
@@ -4701,7 +4733,9 @@
         screen right / up, center of the label glyphs relative to the atom
         center) keep their place; the automatic labels avoid them.
       */
-      var fixedPlacements = [];
+      var fixedPlacements = measureItems.map(function (m) {
+        return { bbox: m.bbox };
+      });
 
       labelAtoms = labelAtoms.filter(function (atom) {
         var off = atomOverrideFor(atom).labelOffset;
@@ -5028,6 +5062,298 @@
        atomLabelSvg(atom) +
        "</text>";
     }
+
+    /*
+      Contacts and measurements in the plot.
+
+      options.contacts: [{ id, atomA, atomB, T, line, valueText }] -- added
+        distances shown in the plot: atom B at T relative to atom A; every
+        drawn pair is found (also with A and B swapped); line = dashed line
+        (contacts; bonds are drawn as bonds), valueText = value at the line.
+      options.measurements: [{ id, type: "bond" | "angle", keys, text }]
+      options.measureOffsets: { key: { x, y } } -- text moved by hand (Å,
+        screen right / up, text center relative to the line middle or the
+        angle vertex).
+    */
+    var contactsOption = Array.isArray(options.contacts) ? options.contacts : [];
+    var measurementsOption = Array.isArray(options.measurements) ? options.measurements : [];
+    var measureOffsets = options.measureOffsets && typeof options.measureOffsets === "object"
+      ? options.measureOffsets
+      : {};
+    var measureFontSize = Math.max(6, labelFontSize * 0.85);
+    var contactLines = [];
+    var measureItems = [];
+
+    (function collectContactsAndMeasurements() {
+      var visibleByKey = {};
+
+      atoms.forEach(function (atom) {
+        visibleByKey[atom.key] = atom;
+      });
+
+      function sourceFract(label) {
+        var src = model && model.atomByLabel ? model.atomByLabel[label] : null;
+        return src ? src.fract : null;
+      }
+
+      function findVisible(label, fract) {
+        for (var i = 0; i < atoms.length; i++) {
+          var a = atoms[i];
+
+          if (a.sourceLabel === label && a.fract &&
+              Math.abs(a.fract[0] - fract[0]) < 2e-3 &&
+              Math.abs(a.fract[1] - fract[1]) < 2e-3 &&
+              Math.abs(a.fract[2] - fract[2]) < 2e-3) {
+            return a;
+          }
+        }
+
+        return null;
+      }
+
+      /* atom outlines (slightly shrunk) for placing value texts */
+      var atomBoxesForMeasures = (contactsOption.length || measurementsOption.length)
+        ? atoms.map(function (atom) {
+            var bb = atomVisualBBox(atom);
+            return { minX: bb.minX + 1, minY: bb.minY + 1, maxX: bb.maxX - 1, maxY: bb.maxY - 1 };
+          })
+        : [];
+
+      function rotatedBox(cx, cy, w, h, deg) {
+        var r = deg * Math.PI / 180;
+        var c = Math.abs(Math.cos(r));
+        var sn = Math.abs(Math.sin(r));
+        var hw = (w * c + h * sn) / 2;
+        var hh = (w * sn + h * c) / 2;
+
+        return { minX: cx - hw, maxX: cx + hw, minY: cy - hh, maxY: cy + hh };
+      }
+
+      function addDistanceText(key, text, A, B) {
+        var p1 = screenPoint(A.cart);
+        var p2 = screenPoint(B.cart);
+        var mx = (p1.x + p2.x) / 2;
+        var my = (p1.y + p2.y) / 2;
+        var dx = p2.x - p1.x;
+        var dy = p2.y - p1.y;
+        var len = Math.sqrt(dx * dx + dy * dy) || 1;
+        var nx = dy / len;
+        var ny = -dx / len;
+
+        /* the normal pointing up (or left for vertical lines) */
+        if (ny > 1e-9 || (Math.abs(ny) <= 1e-9 && nx > 0)) {
+          nx = -nx;
+          ny = -ny;
+        }
+
+        var deg = Math.atan2(dy, dx) * 180 / Math.PI;
+
+        if (deg > 90) {
+          deg -= 180;
+        } else if (deg < -90) {
+          deg += 180;
+        }
+
+        var w = estimateTextWidth(text, measureFontSize);
+        var h = measureFontSize * 1.1;
+        var gap = h * 0.5 + bondWidth * 0.5 + 2;
+
+        /*
+          Short lines (e.g. M...H): the middle may lie inside an atom. Try
+          both sides and growing distances, take the first spot where the
+          text touches no atom; otherwise the plain spot above the line.
+        */
+        function hitsAtom(box) {
+          for (var i = 0; i < atomBoxesForMeasures.length; i++) {
+            var ab = atomBoxesForMeasures[i];
+
+            if (box.maxX > ab.minX && box.minX < ab.maxX && box.maxY > ab.minY && box.minY < ab.maxY) {
+              return true;
+            }
+          }
+
+          return false;
+        }
+
+        var cx = mx + nx * gap;
+        var cy = my + ny * gap;
+        var found = false;
+
+        for (var step = 0; step < 6 && !found; step++) {
+          for (var side = 1; side >= -1 && !found; side -= 2) {
+            var g = gap + step * h * 0.6;
+            var tx = mx + nx * g * side;
+            var ty = my + ny * g * side;
+
+            if (!hitsAtom(rotatedBox(tx, ty, w + 4, h, deg))) {
+              cx = tx;
+              cy = ty;
+              found = true;
+            }
+          }
+        }
+
+        var off = measureOffsets[key];
+
+        if (off && isFinite(Number(off.x)) && isFinite(Number(off.y))) {
+          cx = mx + Number(off.x) * scale;
+          cy = my - Number(off.y) * scale;
+        }
+
+        measureItems.push({
+          key: key,
+          text: text,
+          cx: cx,
+          cy: cy,
+          w: w,
+          h: h,
+          rotate: deg,
+          refX: mx,
+          refY: my,
+          bbox: rotatedBox(cx, cy, w + 4, h, deg),
+          z: (p1.z + p2.z) / 2
+        });
+      }
+
+      function addAngleText(key, text, A, V, C) {
+        var pv = screenPoint(V.cart);
+        var pa = screenPoint(A.cart);
+        var pc = screenPoint(C.cart);
+        var u1 = { x: pa.x - pv.x, y: pa.y - pv.y };
+        var u2 = { x: pc.x - pv.x, y: pc.y - pv.y };
+        var l1 = Math.sqrt(u1.x * u1.x + u1.y * u1.y) || 1;
+        var l2 = Math.sqrt(u2.x * u2.x + u2.y * u2.y) || 1;
+
+        u1 = { x: u1.x / l1, y: u1.y / l1 };
+        u2 = { x: u2.x / l2, y: u2.y / l2 };
+
+        var bx = u1.x + u2.x;
+        var by = u1.y + u2.y;
+        var bl = Math.sqrt(bx * bx + by * by);
+
+        if (bl < 1e-6) {
+          bx = -u1.y;
+          by = u1.x;
+          bl = 1;
+        }
+
+        bx /= bl;
+        by /= bl;
+
+        var style = styleForAtom(V);
+        var r = Math.max(
+          fallbackAtomRadiusAngstrom(V, style) * scale + 5,
+          0.3 * scale,
+          10
+        );
+
+        r = Math.min(r, Math.min(l1, l2) * 0.6);
+
+        var w = estimateTextWidth(text, measureFontSize);
+        var h = measureFontSize * 1.1;
+        var reach = r + 3 + (w / 2) * Math.abs(bx) + (h / 2) * Math.abs(by);
+        var cx = pv.x + bx * reach;
+        var cy = pv.y + by * reach;
+        var off = measureOffsets[key];
+
+        if (off && isFinite(Number(off.x)) && isFinite(Number(off.y))) {
+          cx = pv.x + Number(off.x) * scale;
+          cy = pv.y - Number(off.y) * scale;
+        }
+
+        var cross = u1.x * u2.y - u1.y * u2.x;
+
+        measureItems.push({
+          key: key,
+          text: text,
+          cx: cx,
+          cy: cy,
+          w: w,
+          h: h,
+          rotate: 0,
+          refX: pv.x,
+          refY: pv.y,
+          bbox: rotatedBox(cx, cy, w + 4, h, 0),
+          z: pv.z,
+          arc: {
+            x1: pv.x + u1.x * r,
+            y1: pv.y + u1.y * r,
+            x2: pv.x + u2.x * r,
+            y2: pv.y + u2.y * r,
+            r: r,
+            sweep: cross > 0 ? 1 : 0
+          }
+        });
+      }
+
+      contactsOption.forEach(function (contact) {
+        if (!contact || !contact.T || !contact.T.R) {
+          return;
+        }
+
+        var fA = sourceFract(contact.atomA);
+        var fB = sourceFract(contact.atomB);
+
+        if (!fA || !fB) {
+          return;
+        }
+
+        var Tinv = inverseAffine(contact.T);
+        var seenPairs = {};
+
+        atoms.forEach(function (a) {
+          var partner = null;
+
+          if (a.sourceLabel === contact.atomA) {
+            partner = findVisible(contact.atomB, applyAffine(composeAffine(a.transform || identityTransform(), contact.T), fB));
+          }
+
+          if (!partner && a.sourceLabel === contact.atomB) {
+            partner = findVisible(contact.atomA, applyAffine(composeAffine(a.transform || identityTransform(), Tinv), fA));
+          }
+
+          if (!partner || partner.key === a.key) {
+            return;
+          }
+
+          var pairKey = [a.key, partner.key].sort().join("::");
+
+          if (seenPairs[pairKey]) {
+            return;
+          }
+
+          seenPairs[pairKey] = true;
+
+          if (contact.line) {
+            contactLines.push({ id: contact.id, a: a, b: partner });
+          }
+
+          if (contact.valueText) {
+            addDistanceText("c|" + contact.id + "|" + pairKey, contact.valueText, a, partner);
+          }
+        });
+      });
+
+      measurementsOption.forEach(function (m) {
+        if (!m || !Array.isArray(m.keys) || !m.text) {
+          return;
+        }
+
+        var list = m.keys.map(function (k) {
+          return visibleByKey[k];
+        });
+
+        if (list.some(function (a) { return !a; })) {
+          return;
+        }
+
+        if (m.type === "bond" && list.length === 2) {
+          addDistanceText("m|" + m.id, m.text, list[0], list[1]);
+        } else if (m.type === "angle" && list.length === 3) {
+          addAngleText("m|" + m.id, m.text, list[0], list[1], list[2]);
+        }
+      });
+    })();
 
     var labelLayout = optimizeLabels
       ? makeOptimizedLabelLayout()
@@ -5688,6 +6014,80 @@
     });
 
     /*
+      Contacts: dashed lines (added distances shown as contacts).
+    */
+    contactLines.forEach(function (cl) {
+      var pc1 = screenPoint(cl.a.cart);
+      var pc2 = screenPoint(cl.b.cart);
+      var q1 = clipBondEndpointToAtomWithGap(cl.a, pc1, pc2, 1.0);
+      var q2 = clipBondEndpointToAtomWithGap(cl.b, pc2, pc1, 1.0);
+      var cdx = q2.x - q1.x;
+      var cdy = q2.y - q1.y;
+
+      if (Math.sqrt(cdx * cdx + cdy * cdy) < 1.0) {
+        return;
+      }
+
+      var cw = Math.max(1.2, bondWidth * 0.85);
+      var cdash = (cw * 3.0).toFixed(2) + " " + (cw * 2.4).toFixed(2);
+
+      hitItems.push(
+        "<line data-contact-key=\"" + escapeXml(cl.id) + "\" x1=\"" + q1.x.toFixed(2) + "\" y1=\"" + q1.y.toFixed(2) +
+        "\" x2=\"" + q2.x.toFixed(2) + "\" y2=\"" + q2.y.toFixed(2) +
+        "\" stroke=\"transparent\" stroke-width=\"14\" stroke-linecap=\"round\" pointer-events=\"stroke\"/>"
+      );
+
+      drawItems.push({
+        layer: 12,
+        z: (pc1.z + pc2.z) / 2,
+        svg: makeLineSvg(
+          q1.x.toFixed(2), q1.y.toFixed(2), q2.x.toFixed(2), q2.y.toFixed(2),
+          lineInk ? inkColor : bondColor,
+          cw,
+          "round",
+          cdash
+        )
+      });
+    });
+
+    /*
+      Measurement texts (distances at the line middle, parallel to it;
+      angles with an arc at the vertex), drawn above the labels; moved by
+      dragging like labels.
+    */
+    measureItems.forEach(function (m) {
+      var svgParts = "";
+      var ink = labelInk || lineInk ? inkColor : (darkPlot ? "#e5e7eb" : "#111111");
+
+      if (m.arc) {
+        svgParts +=
+          "<path d=\"M " + m.arc.x1.toFixed(2) + " " + m.arc.y1.toFixed(2) +
+          " A " + m.arc.r.toFixed(2) + " " + m.arc.r.toFixed(2) + " 0 0 " + m.arc.sweep + " " +
+          m.arc.x2.toFixed(2) + " " + m.arc.y2.toFixed(2) +
+          "\" fill=\"none\" stroke=\"" + ink + "\" stroke-width=\"" + Math.max(0.8, bondWidth * 0.3).toFixed(2) + "\"/>";
+      }
+
+      var rot = m.rotate ? " transform=\"rotate(" + m.rotate.toFixed(2) + " " + m.cx.toFixed(2) + " " + m.cy.toFixed(2) + ")\"" : "";
+
+      svgParts +=
+        "<text data-measure-for=\"" + escapeXml(m.key) + "\" x=\"" + m.cx.toFixed(2) + "\" y=\"" + m.cy.toFixed(2) +
+        "\" dy=\"0.35em\" text-anchor=\"middle\" font-family=\"Arial, sans-serif\" font-size=\"" + measureFontSize.toFixed(2) +
+        "\" fill=\"" + ink + "\" stroke=\"" + paper + "\" stroke-width=\"" + labelHaloWidth +
+        "\" paint-order=\"stroke fill\" stroke-linejoin=\"round\"" + rot + ">" + escapeXml(m.text) + "</text>";
+
+      drawItems.push({ layer: 31, z: 0, svg: svgParts });
+
+      labelHitItems.push(
+        "<rect data-measure-key=\"" + escapeXml(m.key) + "\"" +
+        " data-anchor-x=\"" + m.cx.toFixed(2) + "\" data-anchor-y=\"" + m.cy.toFixed(2) + "\"" +
+        " data-atom-x=\"" + m.refX.toFixed(2) + "\" data-atom-y=\"" + m.refY.toFixed(2) + "\"" +
+        " x=\"" + (m.cx - m.w / 2 - 2).toFixed(2) + "\" y=\"" + (m.cy - m.h / 2).toFixed(2) + "\"" +
+        " width=\"" + (m.w + 4).toFixed(2) + "\" height=\"" + m.h.toFixed(2) + "\"" + rot +
+        " fill=\"transparent\" pointer-events=\"all\" style=\"cursor: move\"/>"
+      );
+    });
+
+    /*
       Atoms / ellipsoids.
     */
     atoms.forEach(function (atom) {
@@ -5957,6 +6357,12 @@ CIFLord.OrtepSvg = {
   makeSvg: makeSvgPublic,
 
   sphereGradientStops: sphereGradientStops,
+
+  affineFromOperation: affineFromOperation,
+  composeAffine: composeAffine,
+  inverseAffine: inverseAffine,
+  applyAffine: applyAffine,
+  identityTransform: identityTransform,
 
   _internal: {
     eigenSym3: eigenSym3,

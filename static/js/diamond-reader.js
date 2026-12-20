@@ -759,7 +759,8 @@
 
     return {
       text: lines.join("\n"),
-      atoms: readAtoms(g)
+      atoms: readAtoms(g),
+      nOps: nOps
     };
   }
 
@@ -780,7 +781,9 @@
     }).join("");
   }
 
-  function pictureInfo(picture, allAtoms) {
+  function pictureInfo(picture, allAtoms, nOps) {
+    nOps = nOps || 1;
+
     var bl = picture.blocks;
     var pa = first(bl, 0x132);
     var de = first(bl, 0x140);
@@ -835,13 +838,20 @@
     var bondColors = {};
     var bondRadius = {};
     var bondStyles = {};
+    var dashedLines = [];
 
     if (bo && bd) {
       var bondDesigns = [];
       var nbd = i32(bd, 4);
 
       for (var r = 0; r < nbd && 8 + 50 * (r + 1) <= bd.byteLength; r++) {
-        bondDesigns.push({ radius: f32(bd, 8 + 50 * r), color: hexColor(bd, 12 + 50 * r), style: bd.getUint8(24 + 50 * r) });
+        bondDesigns.push({
+          radius: f32(bd, 8 + 50 * r),
+          color: hexColor(bd, 12 + 50 * r),
+          style: bd.getUint8(24 + 50 * r),
+          /* +17 = 5: dashed (contacts, e.g. M...H, K...O) */
+          dashed: bd.getUint8(25 + 50 * r) === 5
+        });
       }
 
       var nb = i32(bo, 4);
@@ -852,6 +862,18 @@
         var bdz = bondDesigns[i32(bo, 28 + 32 * s)];
 
         if (!a1 || !a2 || !a1.atom || !a2.atom || !bdz || !bdz.color) {
+          continue;
+        }
+
+        /* dashed lines between real atoms: taken over as contacts */
+        if (bdz.dashed) {
+          var c1 = symmetryCode(pa ? i32(pa, 12 + 20 * i32(bo, 8 + 32 * s)) : 0, nOps);
+          var c2 = symmetryCode(pa ? i32(pa, 12 + 20 * i32(bo, 12 + 32 * s)) : 0, nOps);
+
+          if (c1 !== null && c2 !== null) {
+            dashedLines.push({ atomA: a1.atom.label, codeA: c1, atomB: a2.atom.label, codeB: c2 });
+          }
+
           continue;
         }
 
@@ -926,6 +948,7 @@
       ellipsoids: ellipsoids,
       probability: probability,
       hiddenLabels: hiddenLabels,
+      dashedLines: dashedLines,
       byElement: byElement,
       mainBondColor: mainBondColor,
       mainBondRadius: mainBondColor ? bondRadius[mainBondColor] : null,
@@ -1036,7 +1059,8 @@
       atomCount: info.shownAtoms.length,
       view: viewFromRotation(info.rotation),
       atomLabel: chooseMoleculeAtom(info.shownAtoms),
-      hiddenLabels: info.hiddenLabels
+      hiddenLabels: info.hiddenLabels,
+      dashedLines: info.dashedLines || []
     };
   }
 
@@ -1057,7 +1081,7 @@
     var cif = toCif(doc, fileName);
     var infos = doc.pictures.map(function (picture) {
       try {
-        return pictureInfo(picture, cif.atoms);
+        return pictureInfo(picture, cif.atoms, cif.nOps);
       } catch (e) {
         return null;
       }
