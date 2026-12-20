@@ -4694,6 +4694,35 @@
         }
       });
 
+      /*
+        Lines that are not in visibleBonds but are drawn as well: metal-Cg
+        bonds of hapto rings (centroid mode) and user H-bond contacts.
+      */
+      var lineHalfWidth = Math.max(4, bondHaloWidth * 0.55);
+
+      haptoGroups.forEach(function (group) {
+        bondObstacles.push({
+          type: "bond",
+          p1: screenPoint(group.metal.cart),
+          p2: screenPoint(group.cart),
+          halfWidth: lineHalfWidth
+        });
+      });
+
+      hydrogenBonds.forEach(function (hbond) {
+        var hydrogen = atomByKey[hbond.hydrogenAtomKey];
+        var acceptor = atomByKey[hbond.acceptorAtomKey];
+
+        if (hydrogen && acceptor) {
+          bondObstacles.push({
+            type: "bond",
+            p1: screenPoint(hydrogen.cart),
+            p2: screenPoint(acceptor.cart),
+            halfWidth: lineHalfWidth
+          });
+        }
+      });
+
 
       /*
         Put labels for front atoms first. That usually gives the visually
