@@ -525,7 +525,8 @@
       collection rows are kept and marked instead of being left out.
     */
     var fromDiamond = state.sourceFormat === "diamond";
-    var NOT_IN_DIAMOND = "not in Diamond file";
+    var fromShelx = state.sourceFormat === "shelx";
+    var NOT_IN_DIAMOND = fromShelx ? "not in .res file" : "not in Diamond file";
 
     function add(labelHtml, valueHtml, labelText, valueText) {
       if (!isMissing(valueText !== undefined ? valueText : valueHtml)) {
@@ -543,7 +544,7 @@
 
       if (!isMissing(value)) {
         add(labelHtml, valueHtml, labelText, valueText);
-      } else if (fromDiamond) {
+      } else if (fromDiamond || fromShelx) {
         rows.push({
           labelHtml: labelHtml,
           valueHtml: "<i>" + NOT_IN_DIAMOND + "</i>",
@@ -576,6 +577,15 @@
     } else if (fromDiamond && itNumber) {
       /* Diamond stores the number; the symbol is known only for common settings */
       add("space group", "No. " + escapeHtml(itNumber) + " <i>(symbol not in Diamond file)</i>", "space group", "No. " + itNumber + " (symbol not in Diamond file)");
+    } else if (fromShelx) {
+      /* operations of an unusual setting/origin: no symbol in the table */
+      rows.push({
+        labelHtml: "space group",
+        valueHtml: "<i>not identified from the .res symmetry operations</i>",
+        labelText: "space group",
+        valueText: "not identified from the .res symmetry operations",
+        missing: true
+      });
     }
 
     add(labelWithUnit(state, "<i>a</i>", "Å"), escapeHtml(getItem(state, ["_cell_length_a"])), labelWithUnit(state, "a", "Å"), getItem(state, ["_cell_length_a"]));
@@ -632,7 +642,10 @@
 
     addOrNote("goodness-of-fit (<i>F</i>²)", escapeHtml(getItem(state, ["_refine_ls_goodness_of_fit_ref"])), "goodness-of-fit (F²)", getItem(state, ["_refine_ls_goodness_of_fit_ref"]));
 
-    if (rGt || wrGt) {
+    if (fromShelx && rGt && !wrGt) {
+      /* SHELXL writes wR2 only for all data into the .res file */
+      add("<i>R</i>1, <i>wR</i>2 (<i>I</i> &gt; 2σ(<i>I</i>))", escapeHtml(rGt) + " / <i>" + NOT_IN_DIAMOND + "</i>", "R1, wR2 (I > 2σ(I))", rGt + " / " + NOT_IN_DIAMOND);
+    } else if (rGt || wrGt) {
       var rgtText = (rGt || "?") + " / " + (wrGt || "?");
       add("<i>R</i>1, <i>wR</i>2 (<i>I</i> &gt; 2σ(<i>I</i>))", escapeHtml(rgtText), "R1, wR2 (I > 2σ(I))", rgtText);
     } else {

@@ -20,7 +20,7 @@
     <div class="top-toolbar" aria-label="Main actions">
       <div class="toolbar-group">
         <span class="toolbar-label">Load</span>
-        <button type="button" id="btn-load-proxy" title="Open a CIF, a Diamond document (.diamdoc) or a CIFLord project (.ciflord.json); the type is recognized automatically">File</button>
+        <button type="button" id="btn-load-proxy" title="Open a CIF, a SHELX file (.res/.ins), a Diamond document (.diamdoc) or a CIFLord project (.ciflord.json); the type is recognized automatically">File</button>
       </div>
 
       <div class="toolbar-group">
@@ -42,7 +42,7 @@
     </div>
   </header>
 
-  <input id="file-input" class="hidden" type="file" accept=".cif,.txt,.json,.diamdoc">
+  <input id="file-input" class="hidden" type="file" accept=".cif,.txt,.json,.diamdoc,.res,.ins">
 
   <main class="app-shell">
     <aside class="sidebar">
@@ -50,7 +50,7 @@
         <h2>File</h2>
 
         <div id="dropzone" class="dropzone">
-          <strong>Drop CIF, project or Diamond file anywhere</strong>
+          <strong>Drop CIF, SHELX .res, Diamond or project file anywhere</strong>
           <span>or select a file</span>
           <button type="button" id="btn-file-select">Choose file</button>
         </div>
@@ -922,7 +922,7 @@
                       <label for="ortep-input-ortep-line-scale" title="Ellipsoid lines, atom outlines and cartoon outlines">Line width</label>
                       <span id="ortep-ortep-line-scale-value" class="ortep-slider-value">1.00×</span>
                     </div>
-                    <input id="ortep-input-ortep-line-scale" type="range" value="1" min="0.3" max="3" step="0.05">
+                    <input id="ortep-input-ortep-line-scale" type="range" value="1" min="0" max="3" step="0.05">
                   </div>
 
                   <div class="ortep-seg-row">
@@ -1273,6 +1273,8 @@
   <script src="static/js/powder-pattern.js"></script>
   <script src="static/js/powder-ui.js"></script>
   <script src="static/js/diamond-reader.js"></script>
+  <script src="static/js/space-groups.js"></script>
+  <script src="static/js/res-reader.js"></script>
   <script src="static/js/project-file.js"></script>
   <script src="static/js/ui.js"></script>
   <script src="static/js/app.js"></script>

@@ -3431,8 +3431,49 @@
               });
             }
 
-            var bondedHere = bondedToMetal.filter(function (k2) {
+            var bondedInCopy = bondedToMetal.filter(function (k2) {
               return component.indexOf(k2) >= 0;
+            });
+
+            /*
+              Hapto coordination binds neighboring ring atoms (eta-3 ... eta-6).
+              Keep only the largest run of metal-bonded atoms that are bonded
+              to each other; a macrocycle binding the metal through separate
+              donor atoms (e.g. N, N, C, C of a planar tetradentate ligand)
+              is not a hapto ring.
+            */
+            var isBondedHere = {};
+            var seenRun = {};
+            var bondedHere = [];
+
+            bondedInCopy.forEach(function (k2) {
+              isBondedHere[k2] = true;
+            });
+
+            bondedInCopy.forEach(function (startKey2) {
+              if (seenRun[startKey2]) {
+                return;
+              }
+
+              var run = [];
+              var runQueue = [startKey2];
+              seenRun[startKey2] = true;
+
+              while (runQueue.length) {
+                var rk = runQueue.shift();
+                run.push(rk);
+
+                fragNeighbors[rk].forEach(function (n2) {
+                  if (isBondedHere[n2] && !seenRun[n2]) {
+                    seenRun[n2] = true;
+                    runQueue.push(n2);
+                  }
+                });
+              }
+
+              if (run.length > bondedHere.length) {
+                bondedHere = run;
+              }
             });
 
             if (bondedHere.length < 3) {
@@ -3653,7 +3694,8 @@
     */
     var userOrtepLineScale = Number(options.ortepLineScale);
 
-    if (!isFinite(userOrtepLineScale) || userOrtepLineScale <= 0) {
+    /* 0 = no outline lines at all (Diamond-like presentation pictures) */
+    if (!isFinite(userOrtepLineScale) || userOrtepLineScale < 0) {
       userOrtepLineScale = 1;
     }
 
@@ -5506,8 +5548,40 @@
         haloGap = 0;
       }
 
-      var paCore = clipBondEndpointToAtomWithGap(a, paCenter, pbCenter, coreGap);
-      var pbCore = clipBondEndpointToAtomWithGap(b, pbCenter, paCenter, coreGap);
+      /*
+        Without a gap, an atom in front of the bond (drawn after it) must
+        hide the bond end completely. A straight cut on the axis at the
+        (curved) outline left two small background wedges at the bond's
+        edges; run the bond in until its edges reach the outline too.
+      */
+      function coreEndpoint(atom, center, other) {
+        var edge = clipBondEndpointToAtomWithGap(atom, center, other, coreGap);
+
+        /* only for balls: always filled, so the bond end stays hidden */
+        if (coreGap > 0 || !drawsAsBall(atom) || center.z >= (paCenter.z + pbCenter.z) / 2) {
+          return edge;
+        }
+
+        var ex = edge.x - center.x;
+        var ey = edge.y - center.y;
+        var radius = Math.sqrt(ex * ex + ey * ey);
+        var halfWidth = bondWidth / 2;
+
+        if (radius < 1e-6) {
+          return edge;
+        }
+
+        var inward = halfWidth >= radius
+          ? radius * 0.9
+          : radius - Math.sqrt(radius * radius - halfWidth * halfWidth);
+
+        inward = Math.min(radius * 0.95, inward + 0.5);
+
+        return clipBondEndpointToAtomWithGap(atom, center, other, -inward);
+      }
+
+      var paCore = coreEndpoint(a, paCenter, pbCenter);
+      var pbCore = coreEndpoint(b, pbCenter, paCenter);
 
       /*
         Ball & stick: a stick in front of its ball leaves the sphere where

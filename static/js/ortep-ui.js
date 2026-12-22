@@ -371,10 +371,11 @@
         highlightSize: 0.25,
         diffuseMode: "lambert",
         bondReflectance: 0.8,
-        ortepLineScale: 0.4,
+        ortepLineScale: 0,
         lightX: 0,
         lightY: 0,
         bondWidthA: 0.1,
+        ballScale: 0.95,
         twoColoredBonds: false,
         bondColorCustom: "#808080",
         metalBondMode: "color",
@@ -432,7 +433,7 @@
     /* halo margin on each side of a bond, shadow offset (x and y), in Å */
     haloA: { type: "number", min: 0.005, max: 0.15, fallback: 0.031 },
     shadowA: { type: "number", min: 0.002, max: 0.06, fallback: 0.008 },
-    ortepLineScale: { type: "number", min: 0.3, max: 3, fallback: 1 },
+    ortepLineScale: { type: "number", min: 0, max: 3, fallback: 1 },
     labelSizeA: { type: "number", min: 0.05, max: 0.6, fallback: 0.16 },
     fixedDrawingScale: { type: "boolean", fallback: false },
     projectionScale: { type: "number", min: 10, max: 500, fallback: 80 },
@@ -1816,7 +1817,9 @@
     }
 
     if (ortepLineScaleValue) {
-      ortepLineScaleValue.textContent = Number(ortep.options.ortepLineScale).toFixed(2) + "×";
+      ortepLineScaleValue.textContent = Number(ortep.options.ortepLineScale) > 0
+        ? Number(ortep.options.ortepLineScale).toFixed(2) + "×"
+        : "none";
     }
 
     if (projectionScaleValue) {

@@ -1783,7 +1783,7 @@
     overlay.id = "drop-overlay";
     overlay.className = "drop-overlay";
     overlay.setAttribute("aria-hidden", "true");
-    overlay.innerHTML = '<div class="drop-overlay-box"><strong>Drop CIF, project or Diamond file</strong><span>anywhere in the window</span></div>';
+    overlay.innerHTML = '<div class="drop-overlay-box"><strong>Drop CIF, SHELX .res, Diamond or project file</strong><span>anywhere in the window</span></div>';
     document.body.appendChild(overlay);
 
     function hasFiles(e) {
@@ -1875,11 +1875,30 @@
     */
     var sourceItem = parsed.items && (parsed.items._ciflord_source_format || parsed.items["_ciflord_source_format"]);
 
-    state.sourceFormat = String(sourceItem || "").toLowerCase() === "diamond" ? "diamond" : "cif";
+    var sourceName = String(sourceItem || "").toLowerCase();
 
-    if (state.sourceFormat === "diamond") {
+    state.sourceFormat = sourceName === "diamond" || sourceName === "shelx" ? sourceName : "cif";
+
+    if (state.sourceFormat === "shelx") {
+      state.status = "SHELX file loaded";
       state.warnings = (state.warnings || []).filter(function (w) {
         return !/^No CIF loaded/.test(w);
+      }).map(function (w) {
+        return w === "CIF loaded successfully." ? "SHELX file loaded successfully." : w;
+      });
+      state.warnings.unshift(
+        "Read from a SHELX .res/.ins file: atom coordinates and ADPs have no standard uncertainties, " +
+        "so bonds and angles are calculated without them; data collection details, mu, Flack parameter " +
+        "and H-bond tables are not stored in .res files."
+      );
+    }
+
+    if (state.sourceFormat === "diamond") {
+      state.status = "Diamond document loaded";
+      state.warnings = (state.warnings || []).filter(function (w) {
+        return !/^No CIF loaded/.test(w);
+      }).map(function (w) {
+        return w === "CIF loaded successfully." ? "Diamond document loaded successfully." : w;
       });
       state.warnings.unshift(
         "Read from a Diamond document: refinement and data collection details, " +
@@ -2018,6 +2037,28 @@
     showToast("Loaded " + file.name + " (Diamond document) — ORTEP style: " + styleName + pictureNote);
   }
 
+  /* SHELX instruction/result file (*.res, *.ins): read as CIF */
+  function loadShelx(text, file, state, renderAll) {
+    var result = CIFLord.ResReader.read(text, file.name);
+    var parsed = CIFLord.Parser.parse(result.cif);
+
+    parsed.warnings = (parsed.warnings || []).concat(result.warnings || []);
+
+    finishLoadingCIF(parsed, file, state, renderAll, null, {
+      text: result.cif,
+      quiet: true
+    });
+
+    activateTab("selection", tabChangeHandler);
+    renderAll();
+
+    showToast(
+      "Loaded " + file.name + " (SHELX ." + result.kind + " file, " + result.atomCount + " atoms" +
+      (result.spaceGroup ? ", " + result.spaceGroup.name : "") + ")" +
+      (result.hasResults ? "" : " — no refinement results in this file")
+    );
+  }
+
   function readFile(file, state, renderAll) {
     var reader = new FileReader();
 
@@ -2057,6 +2098,16 @@
         } catch (e) {
           console.error(e);
           showToast("Could not open the project: " + e.message);
+        }
+        return;
+      }
+
+      if (CIFLord.ResReader && CIFLord.ResReader.isShelxFile(text)) {
+        try {
+          loadShelx(text, file, state, renderAll);
+        } catch (e) {
+          console.error(e);
+          showToast("Could not read the SHELX file: " + e.message);
         }
         return;
       }

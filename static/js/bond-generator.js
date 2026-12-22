@@ -214,6 +214,7 @@
     var xi = column(loop, ["_atom_site_fract_x"]);
     var yi = column(loop, ["_atom_site_fract_y"]);
     var zi = column(loop, ["_atom_site_fract_z"]);
+    var gi = column(loop, ["_atom_site_disorder_group"]);
     var atoms = [];
 
     if (li === -1 || xi === -1 || yi === -1 || zi === -1) {
@@ -230,7 +231,15 @@
       var label = unquote(row[li]);
       var el = elementOf(ti !== -1 ? row[ti] : "", label);
 
-      atoms.push({ label: label, element: el, f: f, r: radius(el) });
+      var group = gi !== -1 ? unquote(row[gi]) : "";
+
+      atoms.push({
+        label: label,
+        element: el,
+        f: f,
+        r: radius(el),
+        part: /^[+-]?\d+$/.test(group) ? parseInt(group, 10) : 0
+      });
     });
 
     return atoms;
@@ -252,18 +261,23 @@
       return false;
     }
 
+    /* disorder (SHELX PART rules): no bonds between different parts */
+    if (a.part && b.part && a.part !== b.part) {
+      return false;
+    }
+
     return true;
   }
 
   /* All neighbors of atom i (at 555), with their symmetry codes. */
-  function neighborsOf(i, atoms, ops, M) {
+  function neighborsOf(i, atoms, ops, M, noHydrogen) {
     var center = atoms[i];
     var cc = toCart(M, center.f);
     var list = [];
     var seen = {};
 
     atoms.forEach(function (other, j) {
-      if (!bondable(center, other)) {
+      if (!bondable(center, other) || (noHydrogen && (center.element === "H" || other.element === "H"))) {
         return;
       }
 
@@ -307,6 +321,11 @@
               seen[key] = true;
 
               var identity = isIdentity(op) && shift[0] === 0 && shift[1] === 0 && shift[2] === 0;
+
+              /* negative part (disorder about a special position): no bonds to its own symmetry images */
+              if (!identity && center.part < 0 && other.part === center.part) {
+                continue;
+              }
 
               list.push({
                 index: j,
@@ -369,8 +388,14 @@
     var selfBondSeen = {};
     var hasAngles = !!findLoop(parsed, "_geom_angle_atom_site_label_1");
 
+    /*
+      SHELX .res input: like a SHELXL CIF (ACTA without BOND $H), no bonds
+      and angles to H atoms; the plot adds X-H bonds itself.
+    */
+    var fromShelx = parsed.items && String(parsed.items._ciflord_source_format || "").toLowerCase() === "shelx";
+
     atoms.forEach(function (atom, i) {
-      var nb = neighborsOf(i, atoms, ops, M);
+      var nb = neighborsOf(i, atoms, ops, M, fromShelx);
 
       nb.list.sort(function (a, b) {
         return a.index - b.index || a.distance - b.distance;
@@ -444,7 +469,7 @@
     parsed.generatedGeometry = true;
     parsed.warnings = parsed.warnings || [];
     parsed.warnings.push(
-      "No _geom_bond loop in this CIF (e.g. a database export): " +
+      (fromShelx ? "No bond list in a SHELX .res file: " : "No _geom_bond loop in this CIF (e.g. a database export): ") +
       bondRows.length + " bonds" +
       (angleRows.length ? " and " + angleRows.length + " angles" : "") +
       " were calculated from covalent radii (d \u2264 r1 + r2 + " + TOLERANCE.toFixed(1) +
